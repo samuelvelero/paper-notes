@@ -142,7 +142,12 @@ function folderTree(folders, counts) {
 }
 
 /* ─── Cliente PocketBase ─── */
-let token = '', uid = '';
+/* El token se renueva cada hora. PocketBase NO responde 401 a un token
+   caducado o invalidado (cambio de contraseña): lo trata como invitado, así
+   que las listas salían vacías y todo `create` fallaba con "create rule
+   failure" sin que el reintento por 401 llegara a saltar. */
+const TOKEN_TTL = 60 * 60 * 1000;
+let token = '', uid = '', tokenAt = 0;
 async function login() {
   if (!EMAIL || !PASS) throw new Error('Faltan NOTAS_EMAIL y NOTAS_PASSWORD en la configuración del servidor MCP.');
   let r;
@@ -153,10 +158,10 @@ async function login() {
   } catch (e) { throw new Error(`No se pudo conectar con ${BASE} (¿Tailscale activo?): ${e.message}`); }
   const d = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error('No se pudo iniciar sesión en Notas: ' + (d.message || 'HTTP ' + r.status));
-  token = d.token; uid = d.record.id;
+  token = d.token; uid = d.record.id; tokenAt = Date.now();
 }
 async function api(method, p, body, retry = true) {
-  if (!token) await login();
+  if (!token || Date.now() - tokenAt > TOKEN_TTL) await login();
   let r;
   try {
     r = await fetch(BASE + p, { method, headers: { Authorization: token, 'Content-Type': 'application/json' },

@@ -175,7 +175,15 @@ ficticio y recorre las siete herramientas contra ese mismo servidor.
   (`imported_from = icloud:<id>`, `adjuntos/subidos.json`). Se autentica como
   usuario (`NOTAS_EMAIL`/`NOTAS_PASSWORD`) o como superusuario fijando el dueño
   (`NOTAS_ADMIN_*` + `NOTAS_OWNER`). `--dry` enseña el Markdown sin subir.
-- **Obsidian**: pendiente (Fase 4).
+- **Obsidian**: `obsidian.mjs <bóveda>` recorre los `.md` (salta carpetas
+  con punto, las de `--excluir` y las notas vacías), quita el frontmatter
+  (sus `tags` pasan a `#etiquetas`), recorta las carpetas a `--niveles`
+  (2) tras quitar los prefijos de `--quitar`, sube las imágenes de `![[…]]`
+  y `![](…)` a `attachments` y reescribe los `[[enlaces]]` al título nuevo
+  (`index.md` toma el nombre de su carpeta). Idempotente con
+  `imported_from = obsidian:<ruta>` (ignora las de la papelera) y
+  `--estado` para las imágenes subidas. Mismas credenciales que iCloud.
+  Lento con el buscador encendido: cada nota se indexa al crearse.
 
 ## Despliegue
 
