@@ -10,3 +10,6 @@ temp_*.js
 *.tmp
 # El APK de Android y su página (los sube android/scripts/publicar-beta.sh; no van en git)
 pb_public/apk/
+# Estado de los importadores (ids de un servidor concreto)
+obsidian-subidos.json
+adjuntos/subidos.json

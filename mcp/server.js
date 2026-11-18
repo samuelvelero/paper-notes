@@ -1,8 +1,11 @@
 #!/usr/bin/env node
 /* ═══════════════ Servidor MCP de Notas ═══════════════
    Deja que Claude busque, lea y escriba en samukis-notes hablando con
-   PocketBase (el mismo backend que usan la web y Android) y con el buscador,
-   siempre con la cuenta del usuario: nunca con el superusuario.
+   PocketBase (el mismo backend que usan la web y Android), siempre con la
+   cuenta del usuario: nunca con el superusuario. Busca con searchcore.js, el
+   MISMO núcleo léxico que la web (palabras + trigramas, RRF): el buscador
+   del servidor se retiró y la búsqueda por significado vive ahora en cada
+   dispositivo, que tiene el modelo; aquí no hay.
 
    Cero dependencias, como en tareas: el protocolo MCP es JSON-RPC 2.0 (por
    stdio, un mensaje por línea; o por HTTP tras /mcp/<MCP_PATH_TOKEN>) y
@@ -20,23 +23,23 @@
 
    Configuración por variables de entorno:
      NOTAS_URL         base de PocketBase (def. http://127.0.0.1:8093)
-     NOTAS_SEARCH_URL  endpoint del buscador (def. NOTAS_URL + /search, que
-                       es la ruta que Caddy le pasa)
      NOTAS_EMAIL       correo del usuario de la app
      NOTAS_PASSWORD    su contraseña
      NOTAS_TZ          zona horaria para mostrar fechas (def. America/Lima)
-     NOTAS_MD_JS       ruta a md.js (def. ../pb_public/js/md.js desde aquí) */
+     NOTAS_MD_JS       ruta a md.js (def. ../pb_public/js/md.js desde aquí);
+                       searchcore.js se toma de la misma carpeta */
 
 'use strict';
 
 const path = require('path');
 
 const BASE = (process.env.NOTAS_URL || 'http://127.0.0.1:8093').replace(/\/+$/, '');
-const SEARCH = (process.env.NOTAS_SEARCH_URL || BASE + '/search').replace(/\/+$/, '');
 const EMAIL = process.env.NOTAS_EMAIL || '';
 const PASS = process.env.NOTAS_PASSWORD || '';
 const TZ = process.env.NOTAS_TZ || 'America/Lima';
-const MD = require(process.env.NOTAS_MD_JS || path.join(__dirname, '..', 'pb_public', 'js', 'md.js'));
+const MD_JS = process.env.NOTAS_MD_JS || path.join(__dirname, '..', 'pb_public', 'js', 'md.js');
+const MD = require(MD_JS);
+const SC = require(path.join(path.dirname(MD_JS), 'searchcore.js'));
 
 const PAGE = 500;
 const EXCERPT = 160;
@@ -228,43 +231,26 @@ async function noteByTitle(titulo) {
   throw new Error(`Hay ${hit.length} notas con ese título: ${hit.slice(0, 8).map(x => `"${x.title}" (${x.id})`).join(', ')}. Usa el id.`);
 }
 
-/* ─── Buscador ─── */
+/* ─── Búsqueda ───
+   Se bajan los campos de texto de todas las notas (unos cientos de KB para
+   mil notas) y se buscan aquí con searchcore.js: lo mismo que hace la web
+   mientras escribes y al pulsar Intro, sin la parte por significado. */
 async function search(a) {
   if (!token) await login();
   const fs = await folders();
-  const params = new URLSearchParams({ q: a.q, limit: String(Math.min(Math.max(a.limite || 10, 1), 50)) });
-  if (a.carpeta) params.set('folder', pickFolder(fs, a.carpeta).id);
-  if (a.etiqueta) params.set('tag', bareTag(a.etiqueta));
-  if (a.incluir_papelera) params.set('trashed', '1');
-  if (a.solo_lexico) params.set('semantic', '0');
-  let r, d;
-  try {
-    r = await fetch(`${SEARCH}?${params}`, { headers: { Authorization: token }, signal: AbortSignal.timeout(20000) });
-    d = await r.json().catch(() => ({}));
-  } catch (e) { r = null; d = { error: e.message }; }
-  if (r && r.ok) {
-    const notas = (d.results || []).map(x => {
-      const o = { id: x.id, titulo: x.title || '(sin título)' };
-      if (x.folder) o.carpeta = folderPath(fs, x.folder) || x.folder;
-      if (x.tags && x.tags.length) o.etiquetas = x.tags;
-      if (x.fragment) o.fragmento = x.fragment;
-      o.puntaje = Math.round((x.score || 0) * 1e4) / 1e4;
-      o.actualizada = fmtDate(x.updated);
-      return o;
-    });
-    return { consulta: a.q, total: notas.length, notas, ...(d.took_ms != null ? { ms: d.took_ms } : {}) };
+  const parts = [a.incluir_papelera ? "trashed_at != ''" : "trashed_at = ''"];
+  if (a.carpeta) {
+    const root = pickFolder(fs, a.carpeta).id;
+    const ids = [root]; for (let i = 0; i < ids.length; i++) for (const f of fs) if (f.parent === ids[i]) ids.push(f.id);
+    parts.push('(' + ids.map(id => `folder = ${q(id)}`).join(' || ') + ')');
   }
-  /* El buscador no responde (arrancando, modelo cargando, caído): se busca
-     por palabras en PocketBase para no dejar a Claude a ciegas. */
-  const words = norm(a.q).split(/\s+/).filter(Boolean).slice(0, 6);
-  const parts = [a.incluir_papelera ? '' : "trashed_at = ''"].filter(Boolean);
-  for (const w of words) parts.push(`(title ~ ${q(w)} || plain ~ ${q(w)})`);
-  if (a.carpeta) parts.push(`folder = ${q(pickFolder(fs, a.carpeta).id)}`);
-  const items = await listAll('notes', { filter: parts.join(' && '), sort: '-updated', fields: 'id,title,folder,tags,plain,trashed_at,updated' });
+  let items = await listAll('notes', { filter: parts.join(' && '), sort: '-updated', fields: 'id,title,folder,tags,plain,trashed_at,updated' });
   const tag = a.etiqueta ? bareTag(a.etiqueta) : '';
-  const hits = items.filter(n => !tag || (n.tags || []).some(x => bareTag(x) === tag)).slice(0, a.limite || 10);
-  return { consulta: a.q, total: hits.length, notas: hits.map(n => shape(n, fs)),
-    aviso: `El buscador no respondió (${r ? 'HTTP ' + r.status : d.error}); esto es una búsqueda por palabras exactas en PocketBase, sin semántica ni tolerancia a errores.` };
+  if (tag) items = items.filter(n => (n.tags || []).some(x => bareTag(x) === tag));
+  const t0 = Date.now(), toks = SC.tokens(a.q);
+  const hits = SC.lexical(items, a.q).slice(0, Math.min(Math.max(a.limite || 10, 1), 50));
+  return { consulta: a.q, total: hits.length, ms: Date.now() - t0,
+    notas: hits.map(n => ({ ...shape(n, fs), fragmento: SC.fragment(n, toks) })) };
 }
 
 /* ─── Herramientas ─── */
@@ -274,14 +260,13 @@ const I = description => ({ type: 'integer', description });
 
 const TOOLS = [
   { name: 'notas_buscar',
-    description: 'Busca en las notas por significado y por texto a la vez (tolera errores de escritura, tildes y mayúsculas; "cosas para el viaje" encuentra una nota que dice "equipaje"). Devuelve la lista ya ordenada con un fragmento de cada nota: no hace falta leerlas todas, lee con nota_leer solo la que interese. Empieza por aquí cuando el usuario pregunte por algo que anotó.',
+    description: 'Busca en las notas por palabras (sin importar tildes ni mayúsculas, por prefijo, y tolera errores de escritura: "reunon" encuentra "reunión"). No busca por significado: si no aparece, prueba sinónimos o palabras que la nota probablemente contenga. Devuelve la lista ya ordenada con un fragmento de cada nota: lee con nota_leer solo la que interese. Empieza por aquí cuando el usuario pregunte por algo que anotó.',
     inputSchema: { type: 'object', properties: {
       q: S('Qué buscar, en lenguaje natural o palabras sueltas.'),
       limite: I('Máximo de resultados (def. 10, máx. 50).'),
       carpeta: S('Solo en esta carpeta (nombre, ruta "Padre / Hija" o id).'),
       etiqueta: S('Solo notas con esta etiqueta (#opcional).'),
-      incluir_papelera: B('Buscar en la papelera en vez de en las notas activas.'),
-      solo_lexico: B('Apaga la búsqueda semántica (más rápido; solo palabras y prefijos).') }, required: ['q'] },
+      incluir_papelera: B('Buscar en la papelera en vez de en las notas activas.') }, required: ['q'] },
     run: async (a) => {
       if (!String(a.q || '').trim()) throw new Error('"q" no puede estar vacío.');
       return search({ ...a, q: String(a.q).trim() });

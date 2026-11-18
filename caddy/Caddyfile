@@ -33,10 +33,13 @@
 	@html path / /index.html
 	header @html Cache-Control "no-cache"
 
-	# El buscador (índice FTS5 + vectores). Conserva el prefijo /search: el
-	# servicio ya responde en /search, /search/health, /search/index…
-	handle /search* {
-		reverse_proxy buscador:8095
+	# El modelo de la búsqueda por significado, para que la web y Android lo
+	# bajen de casa antes que de Hugging Face. No cambia nunca de contenido
+	# bajo el mismo nombre (otro modelo = otra carpeta).
+	handle_path /models/* {
+		root * /srv/modelos
+		header Cache-Control "public, max-age=31536000, immutable"
+		file_server
 	}
 
 	# El conector MCP de Claude (web y móvil). El secreto va en la ruta
@@ -71,21 +74,15 @@
 		method POST
 		path /api/collections/users/records
 	}
-	# Las rutas internas del buscador (las llama el hook por la red interna)
-	# van con token, pero desde internet ni se ven.
-	@buscador_interno path /search/index /search/reindex
 	# Como `handle`, no como `respond` suelto: Caddy ordena los `handle` antes
-	# que los `respond`, y el `handle /search*` del snippet se quedaría con
-	# /search/index antes de que el bloqueo lo viera. Los `handle` se evalúan
-	# en el orden en que aparecen y estos van antes del import.
+	# que los `respond`, y un `handle` del snippet podría quedarse la ruta
+	# antes de que el bloqueo la viera. Los `handle` se evalúan en el orden
+	# en que aparecen y estos van antes del import.
 	handle @admin {
 		respond 404
 	}
 	handle @signup {
 		respond 403
-	}
-	handle @buscador_interno {
-		respond 404
 	}
 
 	import notes

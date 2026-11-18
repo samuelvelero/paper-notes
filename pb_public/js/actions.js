@@ -279,18 +279,21 @@ function onSearchInput(v) {
   clearTimeout(_qTimer);
   _qTimer = setTimeout(() => { if (st.view !== 'list') st.view = 'list'; paint(); }, 60);
 }
+/* Intro: la búsqueda completa (palabras + errores + significado), en el
+   dispositivo, dentro de la carpeta y la etiqueta que se estén viendo. */
 async function remoteSearch() {
   const q = st.q.trim();
   if (!q) return;
+  let arr = active();
+  if (st.folder === '') arr = arr.filter(n => !n.folder);
+  else if (st.folder) { const ids = new Set(folderSubtree(st.folder)); arr = arr.filter(n => ids.has(n.folder)); }
+  if (st.tag) arr = arr.filter(n => (n.tags || []).includes(st.tag));
   try {
-    const params = new URLSearchParams({ q, limit: '30' });
-    if (st.folder) params.set('folder', st.folder);
-    if (st.tag) params.set('tag', st.tag);
-    const r = await fetch(`${PBC.base}/search?${params}`, { headers: { Authorization: PBC.token } });
-    if (!r.ok) throw new Error('HTTP ' + r.status);
-    st.remote = await r.json();
+    const r = await deepSearch(q, arr);
+    if (st.q.trim() !== q) return;   // siguió escribiendo
+    st.remote = r;
     st.view = 'list'; paint();
-  } catch (e) { toast('El buscador no respondió: ' + e.message); }
+  } catch (e) { toast('No pude buscar: ' + e.message); }
 }
 
 /* ─── menús y modales ─── */
@@ -491,7 +494,11 @@ function confirmModal(title, text, onOk) {
 function setSetting(key, value) {
   if (key === 'autoTitle') {
     settings.autoTitle = !!value;
-    PBC.api('PATCH', `/api/collections/users/records/${PBC.uid}`, { settings: { autoTitle: settings.autoTitle } }).catch(() => toast('No pude guardar el ajuste en el servidor'));
+    LS.set('autoTitle', settings.autoTitle);
+    if (!PBC.local && Net.alive) PBC.api('PATCH', `/api/collections/users/records/${PBC.uid}`, { settings: { autoTitle: settings.autoTitle } }).catch(() => toast('No pude guardar el ajuste en el servidor'));
+  } else if (key === 'semantic') {
+    LS.set('semantic', !!value);
+    if (value) Sem.start(); else Sem.stop();
   } else { settings[key] = value; LS.set(key, value); }
   paint();
 }
@@ -554,6 +561,8 @@ document.addEventListener('click', e => {
     case 'pickSetting': openPop(el, SETTING_OPTS[arg].map(([v, l]) => ({ label: l, icon: settings[arg] === v ? I.check() : '', run: () => setSetting(arg, v) }))); break;
     case 'exportAll': exportAll(); break;
     case 'logout': logout(); break;
+    case 'connectAccount': showLogin('', true); break;
+    case 'semRetry': Sem.stop(); Sem.start(); break;
     case 'reload': location.reload(); break;
     case 'reloadFresh': location.href = '/?fresh=1'; break;
   }

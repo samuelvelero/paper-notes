@@ -35,7 +35,11 @@ class Ui(ctx: Context) {
     var q by mutableStateOf("")
     /** Resultados del buscador (id, fragmento) al confirmar la búsqueda. */
     var remotos by mutableStateOf<List<Pair<String, String>>?>(null)
+    /** Los resultados de Intro incluyen la búsqueda por significado. */
+    var remotosSemantica by mutableStateOf(false)
     var enfocarBusqueda by mutableStateOf(false)
+    /** La pantalla de entrada encima de la app (conectar una cuenta, o volver a entrar con la sesión vencida). */
+    var entrada by mutableStateOf(false)
 
     var hoja by mutableStateOf<(@Composable () -> Unit)?>(null)
     var aviso by mutableStateOf<Aviso?>(null)

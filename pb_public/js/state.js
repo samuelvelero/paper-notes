@@ -78,26 +78,7 @@ function listNotes() {
   else arr = arr.slice().sort(noteCmp);
   return arr;
 }
-/* Búsqueda mientras se escribe: cada palabra debe aparecer (prefijo) en el
-   título o el cuerpo. El título pesa más; empate por fecha. La semántica y
-   los errores tipográficos llegan del buscador al confirmar (st.remote). */
-function localSearch(arr, q) {
-  const words = sNorm(q).split(/\s+/).filter(Boolean);
-  if (!words.length) return arr.slice().sort(noteCmp);
-  const scored = [];
-  for (const n of arr) {
-    const t = sNorm(n.title), p = sNorm(n.plain);
-    let score = 0, ok = true;
-    for (const w of words) {
-      const it = t.indexOf(w), ip = p.indexOf(w);
-      if (it < 0 && ip < 0) { ok = false; break; }
-      if (it >= 0) score += (it === 0 || t[it - 1] === ' ') ? 6 : 3;
-      if (ip >= 0) score += (ip === 0 || /\s/.test(p[ip - 1])) ? 2 : 1;
-    }
-    if (ok) scored.push({ n, score });
-  }
-  return scored.sort((a, b) => b.score - a.score || (b.n.updated || '').localeCompare(a.n.updated || '')).map(x => x.n);
-}
+/* localSearch (lo que se busca mientras se escribe) vive en search.js. */
 /* Etiquetas en uso con conteo, dentro del ámbito actual (carpeta). */
 function tagsInScope() {
   let arr = active();

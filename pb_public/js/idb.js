@@ -1,10 +1,12 @@
 /* ═══════════════ idb.js — la copia local (IndexedDB) ═══════════════
    Calcado de tareas: un store por colección, `sync_queue` con UNA operación
    por registro (un PATCH sobre un POST pendiente se funde en el POST), y
-   `files` con los blobs de imágenes que esperan subirse sin conexión. */
+   `files` con los blobs de imágenes que esperan subirse sin conexión.
+   Las imágenes ya subidas NO van aquí: las guarda el service worker
+   (caché `notas-imagenes`), que es quien las sirve sin red. */
 'use strict';
 const IDB_NAME = 'SamukisNotas';
-const IDB_VER = 1;
+const IDB_VER = 2;   // 2: `vecs` (los vectores de search.js)
 
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
 
@@ -15,7 +17,7 @@ function idbOpen() {
     const req = indexedDB.open(IDB_NAME, IDB_VER);
     req.onupgradeneeded = e => {
       const db = e.target.result;
-      for (const s of ['notes', 'folders', 'attachments', 'sync_queue', 'files', 'meta'])
+      for (const s of ['notes', 'folders', 'attachments', 'sync_queue', 'files', 'meta', 'vecs'])
         if (!db.objectStoreNames.contains(s)) db.createObjectStore(s, { keyPath: 'id' });
     };
     req.onsuccess = () => resolve(req.result);

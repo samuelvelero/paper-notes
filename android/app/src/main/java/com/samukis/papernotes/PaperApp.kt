@@ -12,6 +12,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ProcessLifecycleOwner
 import com.samukis.papernotes.data.Almacen
 import com.samukis.papernotes.data.Imagenes
+import com.samukis.papernotes.data.Semantica
 import com.samukis.papernotes.ui.Ui
 import com.samukis.papernotes.widget.Widgets
 import kotlinx.coroutines.CoroutineScope
@@ -28,6 +29,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 class PaperApp : Application() {
     lateinit var alm: Almacen; private set
     lateinit var ui: Ui; private set
+    lateinit var sem: Semantica; private set
 
     override fun onCreate() {
         super.onCreate()
@@ -35,11 +37,14 @@ class PaperApp : Application() {
         alm = Almacen(this)
         ui = Ui(this)
         alm.alCambiar = { Widgets.pedirRepintado(this) }
+        sem = Semantica(this, alm)
+        alm.sem = sem
         /* A la vista = tiempo real y ponerse al día. Al irse: se sube lo que
            quede y se deja un trabajo por si el sistema mata el proceso antes. */
         ProcessLifecycleOwner.get().lifecycle.addObserver(LifecycleEventObserver { _, e ->
             when (e) {
-                Lifecycle.Event.ON_START -> alm.alVolver()
+                /* La búsqueda por significado arranca al verse (sin Wi-Fi espera). */
+                Lifecycle.Event.ON_START -> { alm.alVolver(); if (alm.puedeUsarse) sem.arrancar() }
                 Lifecycle.Event.ON_STOP -> { alm.alIrse(); if (alm.pendientes > 0) Refresco.subirPronto(this) }
                 else -> {}
             }

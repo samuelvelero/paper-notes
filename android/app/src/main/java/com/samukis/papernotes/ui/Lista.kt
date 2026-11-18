@@ -58,7 +58,7 @@ import androidx.compose.ui.unit.sp
 import com.samukis.papernotes.core.Derive
 import com.samukis.papernotes.core.Fechas
 import com.samukis.papernotes.data.Almacen
-import com.samukis.papernotes.data.ErrorApi
+import com.samukis.papernotes.core.Busqueda
 import com.samukis.papernotes.data.Nota
 import com.samukis.papernotes.data.rememberImagen
 import kotlinx.coroutines.launch
@@ -90,9 +90,16 @@ fun PantallaLista(alm: Almacen, ui: Ui) {
         val texto = ui.q.trim()
         if (texto.isEmpty()) return
         foco.clearFocus()
+        /* Todo en el teléfono: palabras + errores de escritura + significado
+           (si el modelo está), fundidos como en la web. Sin red funciona igual. */
         ambito.launch {
-            try { ui.remotos = alm.api.buscar(texto, ui.carpeta, ui.etiqueta) }
-            catch (e: ErrorApi) { ui.avisar("El buscador no respondió" + if (e.status == 0) " (sin conexión)" else "") }
+            val arr = alm.datos.ambito(ui.carpeta, ui.etiqueta)
+            val sem = alm.sem
+            val cerca = if (sem != null && sem.lista && Busqueda.fold(texto).trim().length >= 3) runCatching { sem.cercanas(texto, arr) }.getOrNull() else null
+            val toks = Busqueda.tokens(texto)
+            val porId = arr.associateBy { it.id }
+            ui.remotos = Busqueda.fundir(arr, texto, cerca).take(30).mapNotNull { (id, _) -> porId[id]?.let { id to Busqueda.fragmento(it.title, it.plain, toks) } }
+            ui.remotosSemantica = cerca != null
         }
     }
 
@@ -115,6 +122,7 @@ fun PantallaLista(alm: Almacen, ui: Ui) {
                     }
                     Texto(tituloAmbito(alm, ui), Modifier.padding(top = 4.dp, bottom = 12.dp), size = 34.sp, lineHeight = 40.sp, spacing = (-0.3).sp, maxLines = 2)
                     Buscador(ui, focoBusqueda, ::buscarRemoto)
+                    if (alm.vencida) Row(Modifier.padding(top = 10.dp)) { Chip("Sesión vencida · Entrar para sincronizar", icono = Ico.restore) { ui.entrada = true } }
                     if (etiquetas.isNotEmpty()) LazyRow(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(etiquetas.take(30), key = { it.first }) { (nombre, _) ->
                             Chip("#$nombre", activo = ui.etiqueta == nombre) { ui.etiqueta = if (ui.etiqueta == nombre) null else nombre; ui.remotos = null }
@@ -126,7 +134,7 @@ fun PantallaLista(alm: Almacen, ui: Ui) {
             if (remotos != null) {
                 item(key = "h-remotos", span = StaggeredGridItemSpan.FullLine, contentType = "seccion") {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Seccion("Resultados del buscador  ${remotos.size}", Modifier.weight(1f))
+                        Seccion((if (ui.remotosSemantica) "Por significado y texto  " else "Resultados  ") + remotos.size, Modifier.weight(1f))
                         Chip("Quitar", icono = Ico.close) { ui.remotos = null }
                     }
                 }
@@ -135,7 +143,7 @@ fun PantallaLista(alm: Almacen, ui: Ui) {
                 items(vivos, key = { "r-" + it.first.id }, contentType = { "tarjeta" }) { (n, frag) -> Tarjeta(alm, ui, n, frag) }
             } else {
                 if (notas.isEmpty()) item(key = "vacio", span = StaggeredGridItemSpan.FullLine) {
-                    Vacio(if (q.isNotBlank()) "Nada con ese texto. Pulsa buscar en el teclado para buscar por significado." else "Sin notas todavía. Toca + para escribir la primera.")
+                    Vacio(if (q.isNotBlank()) "Nada con ese texto. Pulsa buscar en el teclado para buscar también por significado." else "Sin notas todavía. Toca + para escribir la primera.")
                 }
                 if (fijadas.isNotEmpty()) {
                     item(key = "h-fijadas", span = StaggeredGridItemSpan.FullLine, contentType = "seccion") { Seccion("Fijadas") }

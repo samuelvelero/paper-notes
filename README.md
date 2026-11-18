@@ -36,8 +36,15 @@ configure. Open it, type, close it.
   move it; right-click anywhere for the app's own menu.
 - **Share a note read-only** with a link (`/shared/<token>`) that anyone can
   open without an account, and revoke it any time.
-- **Fast search.** Instant local search as you type, plus an optional search
-  service with typo tolerance and semantic ("search by meaning") results.
+- **Works without the server.** The web app and the Android app keep
+  everything on the device: read, write, search and see images offline (or
+  with the server down), and they sync on their own when it is back. You can
+  even start without an account and connect one later.
+- **Fast search, on the device.** Instant search as you type, with typo
+  tolerance, plus "search by meaning" with a small multilingual model
+  (multilingual-e5-small) that runs in the browser and on the phone. Your
+  notes never leave the device for it; the model (~135 MB) is downloaded
+  once, from your own server or from Hugging Face.
 - **Your data, plain and portable.** Every note is a Markdown string in
   SQLite. Export everything as JSON from Settings. Back up one folder.
 - **Optional MCP connector** so Claude can search, read and append to your
@@ -79,11 +86,10 @@ No framework, no build step for the app.
 |---|---|
 | [PocketBase](https://pocketbase.io) 0.39 | Auth, REST API, realtime (SSE), SQLite; also serves the web app |
 | `pb_hooks/` (JS) | Ownership, derived fields (title, plain text, tags, links), versions, conflicts, trash, shared notes |
-| `pb_public/` | The web app: vanilla JS, IndexedDB + sync queue, ProseMirror editor, service worker |
+| `pb_public/` | The web app: vanilla JS, IndexedDB + sync queue, ProseMirror editor, service worker, on-device search (ONNX Runtime Web) |
 | [Caddy](https://caddyserver.com) | Compression and caching; a trusted entry (LAN/VPN) and a locked-down public one for a tunnel |
-| `buscador/` (Python, optional) | Search: SQLite FTS5 (words + trigrams) + vectors with `sqlite-vec`, fused with RRF |
 | `mcp/` (Node, optional) | MCP server for Claude, zero dependencies |
-| `importers/` | iCloud Notes importer (text, folders, images and drawings) |
+| `importers/` | iCloud Notes and Obsidian importers (text, folders, images) |
 
 ## Run it
 
@@ -94,6 +100,7 @@ git clone https://github.com/samuelvelero/paper-notes.git
 cd paper-notes
 cp .env.example .env      # set the admin email/password and the tokens
 docker compose up -d --build
+sh scripts/modelos.sh     # optional: serve the search model from your server
 ```
 
 - `http://<server>:8093` → the app and API (meant for your LAN or a VPN such
@@ -132,7 +139,6 @@ pocketbase/       Dockerfile (PocketBase pinned)
 pb_migrations/    the schema, versioned (applied on start)
 pb_hooks/         server logic: owner, derived fields, versions, trash, sharing
 pb_public/        the web app (PWA)
-buscador/         optional search service
 mcp/              optional MCP server for Claude
 android/          native Android app (Kotlin + Compose)
 importers/        iCloud Notes importer

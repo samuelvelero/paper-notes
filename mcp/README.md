@@ -1,14 +1,14 @@
 # Servidor MCP de Notas
 
 Deja que Claude busque, lea y escriba en tus notas con tu cuenta. Un solo
-archivo, `server.js`, sin dependencias (Node ≥ 18). Habla con PocketBase y
-con el buscador; nunca con el superusuario.
+archivo, `server.js`, sin dependencias (Node ≥ 18). Habla con PocketBase,
+nunca con el superusuario.
 
 ## Herramientas
 
 | Herramienta | Para qué |
 |---|---|
-| `notas_buscar` | Búsqueda híbrida (semántica + palabras + errores tipográficos) ya ordenada, con fragmento. Filtros: `carpeta`, `etiqueta`, `incluir_papelera`, `solo_lexico` |
+| `notas_buscar` | Búsqueda por palabras (prefijos, sin tildes, errores de escritura) ya ordenada, con fragmento. Filtros: `carpeta` (con sus subcarpetas), `etiqueta`, `incluir_papelera` |
 | `nota_leer` | Una nota completa en Markdown, por `id` o por `titulo` |
 | `nota_crear` | `contenido` (Markdown), `titulo` opcional (se antepone como `# Título`), `carpeta`, `fijada` |
 | `nota_agregar` | Añade texto al `final` o al `inicio` (debajo del título) sin reescribir el resto |
@@ -27,8 +27,10 @@ con el buscador; nunca con el superusuario.
   30 días. Para sacar una nota de la papelera, `papelera: false`.
 - `title`, `plain`, `tags` y `links` los deriva el servidor del Markdown con
   el mismo `md.js` de la web; el MCP solo manda `body`.
-- Si el buscador no responde (arrancando, modelo cargando), `notas_buscar`
-  cae a una búsqueda por palabras exactas en PocketBase y lo dice en `aviso`.
+- `notas_buscar` baja los textos de las notas y busca con `searchcore.js`, el
+  mismo núcleo léxico que la web (palabras + trigramas fundidos con RRF). La
+  búsqueda por significado vive en la web y en Android, que tienen el modelo;
+  aquí no (el servicio `buscador` del servidor se retiró).
 
 Tests de las reglas puras: `node --test tests/mcp.test.js`. Recorrido completo
 contra un servidor vivo:
@@ -49,8 +51,8 @@ claude mcp add notas --scope user \
 
 Claude Desktop: lo mismo en `mcpServers` de `claude_desktop_config.json`
 (`command: "node"`, `args: [ruta]`, `env: {…}`). Variables opcionales:
-`NOTAS_TZ` (def. `America/Lima`), `NOTAS_SEARCH_URL` (def. `NOTAS_URL/search`),
-`NOTAS_MD_JS` (ruta a `md.js`; por defecto la del repo).
+`NOTAS_TZ` (def. `America/Lima`), `NOTAS_MD_JS` (ruta a `md.js`; por defecto
+la del repo; `searchcore.js` se toma de la misma carpeta).
 
 ## Conector remoto (Claude web y móvil, sin la PC encendida)
 

@@ -45,6 +45,13 @@ import java.util.concurrent.Executors
  *    real lo pisan.
  *  - Una carga es una foto de cuando EMPEZÓ: no borra ni pisa lo que se tocó
  *    mientras tanto (`tocados`), y solo acepta lo que no es más viejo.
+ *  - Sin servidor la app es entera: lo que no sube espera en la cola. Ni una
+ *    sesión vencida borra nada: se sigue escribiendo y la cola sube al
+ *    volver a entrar. Y NADA se baja sin una sesión comprobada (`verificar`):
+ *    con un token vencido PocketBase no responde 401, trata al cliente como
+ *    invitado y los listados salen vacíos, que aquí serían "borra todo".
+ *  - Modo sin cuenta (`local`): igual que sin red para siempre; al entrar
+ *    con una cuenta, la cola sube a ella.
  */
 class Almacen(private val ctx: Context) {
     private enum class Op { NUEVO, SUCIO, BORRADO }
@@ -61,6 +68,12 @@ class Almacen(private val ctx: Context) {
     private var ultimaSync: String? = null
 
     var sesion by mutableStateOf(leerSesion()); private set
+    /** Sin cuenta: todo en el teléfono, la cola espera a que se conecte una. */
+    var local by mutableStateOf(prefs.getBoolean("local", false)); private set
+    /** La sesión venció: la app sigue, y se ofrece volver a entrar. */
+    var vencida by mutableStateOf(false); private set
+    /** La búsqueda por significado (la pone PaperApp). */
+    var sem: Semantica? = null
     var datos by mutableStateOf(Datos.VACIO); private set
     /** Cuántos registros faltan por subir, y si el último intento no tuvo red. */
     var pendientes by mutableIntStateOf(0); private set
@@ -120,17 +133,28 @@ class Almacen(private val ctx: Context) {
         val s = api.entrar(email.trim(), pass)
         /* Otra cuenta (u otro servidor) que la última: lo local no es suyo. */
         val dueno = "${s.base}|${s.uid}"
-        if (prefs.getString("dueno", null) != dueno) { vaciarLocal(); prefs.edit().putString("dueno", dueno).apply() }
+        /* Lo escrito sin cuenta es de quien entra: se queda y sube. */
+        if (prefs.getString("dueno", null) != dueno && !local) vaciarLocal()
+        prefs.edit().putString("dueno", dueno).putBoolean("local", false).putLong("renovado", System.currentTimeMillis()).apply()
+        local = false; vencida = false; verificadaEn = System.currentTimeMillis()
         guardarSesion(s)
         /* En el ámbito del almacén, no en el de quien llama: la pantalla de
            entrada desaparece en cuanto hay sesión y se llevaría la descarga. */
-        scope.launch { bajar(); if (visible) arrancarTiempoReal() }
+        scope.launch { subir(); bajar(); if (visible) arrancarTiempoReal(); sem?.arrancar() }
+    }
+
+    /** Usar la app sin cuenta ni servidor. */
+    fun usarSinCuenta() {
+        prefs.edit().putBoolean("local", true).apply()
+        local = true
+        sem?.arrancar()
     }
 
     fun salir() {
         pararTiempoReal()
         guardarSesion(null)
-        prefs.edit().remove("dueno").apply()
+        vencida = false; local = false
+        prefs.edit().remove("dueno").putBoolean("local", false).apply()
         scope.launch { vaciarLocal() }
     }
     private suspend fun vaciarLocal() {
@@ -140,10 +164,12 @@ class Almacen(private val ctx: Context) {
     }
 
     val haySesion get() = sesion != null
+    /** Hay algo que mostrar: una cuenta (aunque esté vencida) o el modo sin cuenta. */
+    val puedeUsarse get() = sesion != null || local
 
     // ─────────────── escribir ───────────────
 
-    private fun escribir(d: Datos) { datos = d; alCambiar?.invoke() }
+    private fun escribir(d: Datos) { datos = d; alCambiar?.invoke(); sem?.programar() }
     private fun alDisco(f: Db.() -> Unit) { scope.launch(disco) { runCatching { db.f() } } }
 
     private fun marcar(kind: String, id: String, op: Op, cuerpo: Boolean = false) {
@@ -262,7 +288,7 @@ class Almacen(private val ctx: Context) {
     }
 
     suspend fun subir() {
-        if (subiendo || sesion == null) return
+        if (subiendo || sesion == null || vencida) return
         subiendo = true
         var quedaTrabajo = false
         try {
@@ -301,7 +327,7 @@ class Almacen(private val ctx: Context) {
                     }
                 } catch (e: ErrorApi) {
                     if (e.status == 0) { sinRed = true; break }
-                    if (e.status == 401) { avisos.tryEmit("La sesión caducó: vuelve a entrar"); break }
+                    if (e.status == 401) { venció(); break }
                     /* Un rechazo que no se arregla solo se suelta al tercer
                        intento: el registro vuelve a ser el del servidor. */
                     if (++p.fallos >= 3) {
@@ -358,8 +384,9 @@ class Almacen(private val ctx: Context) {
      * borrados): dos peticiones pequeñas en vez de todos los cuerpos.
      */
     suspend fun bajar() {
-        if (bajando || sesion == null) return
+        if (bajando || sesion == null || vencida) return
         cargado.await()
+        if (!verificar()) return
         bajando = true
         tocados.clear()
         try {
@@ -406,6 +433,7 @@ class Almacen(private val ctx: Context) {
                     db.meta("ultimaSync", nuevaMarca)
                 }
             }
+            guardarImagenes()
         } catch (e: ErrorApi) {
             if (e.status == 0) sinRed = true else android.util.Log.w("Paper", "bajar: ${e.status} ${e.message}")
         } catch (e: kotlinx.coroutines.CancellationException) { throw e
@@ -415,21 +443,46 @@ class Almacen(private val ctx: Context) {
         } finally { bajando = false }
     }
 
+    /** La sesión venció: no se borra nada ni se sale; la app sigue y la
+     *  cola espera a que se vuelva a entrar. */
+    private fun venció() {
+        if (vencida) return
+        vencida = true
+        pararTiempoReal()
+        avisos.tryEmit("La sesión venció. Tus notas siguen aquí; entra para sincronizar.")
+    }
+    private var verificadaEn = 0L
+    /** ¿El token vale? Comprobado hace menos de 10 min, o se pregunta ahora
+     *  (auth-refresh, que de paso lo renueva). Sin red: no, y sin tocar nada. */
+    private suspend fun verificar(): Boolean {
+        if (System.currentTimeMillis() - verificadaEn < 10 * 60_000L) return true
+        prefs.edit().putLong("renovado", 0).apply()
+        renovar()
+        return !vencida && System.currentTimeMillis() - verificadaEn < 10 * 60_000L
+    }
+
     /** Renueva el token y lee los ajustes de la cuenta. Si la sesión ya no
-     *  vale, se vuelve a la pantalla de entrada (lo local se queda). */
+     *  vale, queda `vencida` (lo local se queda y se sigue usando). */
     private suspend fun renovar() {
         val ahora = System.currentTimeMillis()
         if (ahora - prefs.getLong("renovado", 0) < 12 * 3600_000L) return
         try {
             val d = api.renovar()
-            if (d == null) { guardarSesion(null); avisos.tryEmit("La sesión caducó: vuelve a entrar"); return }
+            if (d == null) { venció(); return }
+            verificadaEn = ahora
             val s = sesion ?: return
             d["token"].s?.let { guardarSesion(s.copy(token = it)) }
             (((d["record"] as? JsonObject)?.get("settings") as? JsonObject)?.get("autoTitle") as? JsonPrimitive)?.booleanOrNull?.let {
                 tituloAuto = it; prefs.edit().putBoolean("autoTitle", it).apply()
             }
             prefs.edit().putLong("renovado", ahora).apply()
-        } catch (_: ErrorApi) { }
+        } catch (e: ErrorApi) { if (e.status == 0) sinRed = true }
+    }
+
+    /** Todas las imágenes al disco del teléfono (Imagenes), para verlas sin red. */
+    private fun guardarImagenes() {
+        val urls = datos.adjuntos.keys.mapNotNull { urlAdjunto(it) }
+        scope.launch(kotlinx.coroutines.Dispatchers.IO) { for (u in urls) if (!Imagenes.guardar(u)) break }
     }
 
     // ─────────────── tiempo real ───────────────
@@ -444,7 +497,7 @@ class Almacen(private val ctx: Context) {
 
     private fun pararTiempoReal() { tiempoReal?.cancel(); tiempoReal = null }
     private fun arrancarTiempoReal() {
-        if (tiempoReal != null || sesion == null) return
+        if (tiempoReal != null || sesion == null || vencida) return
         tiempoReal = scope.launch {
             cargado.await()
             renovar()
@@ -485,7 +538,7 @@ class Almacen(private val ctx: Context) {
     }
 
     /** Para el trabajo en segundo plano (widgets al día con la app cerrada). */
-    suspend fun refrescar() { cargado.await(); if (sesion == null) return; bajar(); subir() }
+    suspend fun refrescar() { cargado.await(); if (sesion == null || vencida) return; bajar(); subir() }
 
     companion object {
         private val azar = SecureRandom()

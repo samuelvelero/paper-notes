@@ -103,15 +103,6 @@ class Api(private val base: () -> String, private val token: () -> String?) {
         pedir("GET", "/api/collections/$col/records/$id") as JsonObject
     } catch (e: ErrorApi) { if (e.status == 404) null else throw e }
 
-    /** El buscador (palabras + errores tipográficos + significado). */
-    suspend fun buscar(q: String, carpeta: String?, etiqueta: String?): List<Pair<String, String>> {
-        val path = StringBuilder("/search?limit=30&q=").append(enc(q))
-        if (!carpeta.isNullOrEmpty()) path.append("&folder=").append(enc(carpeta))
-        if (etiqueta != null) path.append("&tag=").append(enc(etiqueta))
-        val d = pedir("GET", path.toString()) as JsonObject
-        return (d["results"] as? JsonArray)?.mapNotNull { (it as? JsonObject)?.let { r -> r["id"].txt to r["fragment"].txt.replace(Regex("</?mark>"), "") } } ?: emptyList()
-    }
-
     /** Sube una imagen como adjunto de una nota (multipart). El id lo elige el
      *  cliente: el Markdown (`attachments/<id>`) se escribe antes de subir. */
     suspend fun subirAdjunto(id: String, nota: String, nombre: String, mime: String, bytes: ByteArray): JsonObject = withContext(Dispatchers.IO) {

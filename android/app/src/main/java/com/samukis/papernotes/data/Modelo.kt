@@ -1,8 +1,8 @@
 package com.samukis.papernotes.data
 
 import androidx.compose.runtime.Immutable
+import com.samukis.papernotes.core.Busqueda
 import com.samukis.papernotes.core.Derive
-import com.samukis.papernotes.core.sNorm
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -17,20 +17,20 @@ import kotlinx.serialization.json.intOrNull
 
 @Immutable @Serializable
 data class Nota(
-    val id: String,
+    override val id: String,
     val folder: String = "",
     val body: String = "",
-    val title: String = "",
-    val plain: String = "",
+    override val title: String = "",
+    override val plain: String = "",
     val tags: List<String> = emptyList(),
     val pinned: Boolean = false,
     val trashedAt: String = "",
     val version: Int = 0,
     val created: String = "",
-    val updated: String = "",
+    override val updated: String = "",
     val clientUpdated: String = "",
     val share: String = "",
-) {
+) : Busqueda.Doc {
     val enPapelera get() = trashedAt.isNotEmpty()
     /** Con el cuerpo nuevo y sus derivados (los del servidor mandarán al subir). */
     fun conCuerpo(md: String, ahora: String) = copy(body = md, title = Derive.title(md), plain = Derive.plain(md), tags = Derive.tags(md), updated = ahora, clientUpdated = ahora)
@@ -67,20 +67,18 @@ class Datos(val notas: List<Nota>, val carpetas: List<Carpeta>, val adjuntos: Ma
         if (carpeta == "") arr = arr.filter { it.folder.isEmpty() }
         else if (carpeta != null) { val ids = subarbol(carpeta); arr = arr.filter { it.folder in ids } }
         if (etiqueta != null) arr = arr.filter { etiqueta in it.tags }
-        val palabras = sNorm(q).split(Regex("\\s+")).filter { it.isNotEmpty() }
-        if (palabras.isEmpty()) return arr.sortedWith(comparador(orden))
-        /* Cada palabra debe aparecer en el título o el cuerpo; el título pesa más. */
-        return arr.mapNotNull { n ->
-            val t = sNorm(n.title); val p = sNorm(n.plain)
-            var puntos = 0
-            for (w in palabras) {
-                val it = t.indexOf(w); val ip = p.indexOf(w)
-                if (it < 0 && ip < 0) return@mapNotNull null
-                if (it >= 0) puntos += if (it == 0 || t[it - 1] == ' ') 6 else 3
-                if (ip >= 0) puntos += if (ip == 0 || p[ip - 1].isWhitespace()) 2 else 1
-            }
-            n to puntos
-        }.sortedWith(compareByDescending<Pair<Nota, Int>> { it.second }.thenByDescending { it.first.updated }).map { it.first }
+        if (Busqueda.tokens(q).isEmpty()) return arr.sortedWith(comparador(orden))
+        /* Palabras (título ×3); si no hay nada, trigramas: core/Busqueda, el
+           mismo searchcore.js de la web. */
+        return Busqueda.enVivo(arr, q)
+    }
+    /** El ámbito de la lista (carpeta y etiqueta) sin buscar: donde busca Intro. */
+    fun ambito(carpeta: String?, etiqueta: String?): List<Nota> {
+        var arr = activas
+        if (carpeta == "") arr = arr.filter { it.folder.isEmpty() }
+        else if (carpeta != null) { val ids = subarbol(carpeta); arr = arr.filter { it.folder in ids } }
+        if (etiqueta != null) arr = arr.filter { etiqueta in it.tags }
+        return arr
     }
     fun etiquetas(carpeta: String?): List<Pair<String, Int>> {
         var arr = activas

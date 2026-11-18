@@ -1,7 +1,10 @@
-# Lista CERRADA de dependencias, como en la app de tareas: solo Google
-# (AndroidX, Compose) y JetBrains (Kotlin, kotlinx). Sin Material, sin Room,
-# sin librerías de red ni de imágenes: SQLite y HttpURLConnection de la
+# Lista CERRADA de dependencias, como en la app de tareas: Google (AndroidX,
+# Compose) y JetBrains (Kotlin, kotlinx). Sin Material, sin Room, sin
+# librerías de red ni de imágenes: SQLite y HttpURLConnection de la
 # plataforma bastan para un usuario y no traen dependencias.
+# La ÚNICA excepción: ONNX Runtime (Microsoft), el motor que corre el modelo
+# de la búsqueda por significado en el teléfono. Misma versión que el wasm
+# de la web (pb_public/js/ort/).
 
 [versions]
 agp = "9.4.1"
@@ -13,6 +16,7 @@ kotlinxSerialization = "1.9.0"
 kotlinxCoroutines = "1.9.0"
 lifecycle = "2.9.4"
 junit = "4.13.2"
+onnxruntime = "1.31.1"
 
 [libraries]
 compose-bom = { module = "androidx.compose:compose-bom", version.ref = "composeBom" }
@@ -25,6 +29,7 @@ kotlinx-coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutine
 lifecycle-process = { module = "androidx.lifecycle:lifecycle-process", version.ref = "lifecycle" }
 lifecycle-runtime-compose = { module = "androidx.lifecycle:lifecycle-runtime-compose", version.ref = "lifecycle" }
 junit = { module = "junit:junit", version.ref = "junit" }
+onnxruntime-android = { module = "com.microsoft.onnxruntime:onnxruntime-android", version.ref = "onnxruntime" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

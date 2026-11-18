@@ -288,7 +288,7 @@ body.dragging-note .sd-row[data-drop]{ transition:background .1s, box-shadow .1s
 
 /* ============ Red, avisos, login ============ */
 #netbar{ position:fixed; left:50%; transform:translateX(-50%); bottom:calc(96px + var(--safe-b)); z-index:45; display:none; background:#C62828; color:#fff; font-size:13px; padding:7px 14px; border-radius:999px; box-shadow:0 4px 14px rgba(0,0,0,.2); max-width:90vw; text-align:center; }
-#netbar.on{ display:block; } #netbar.net-sync{ background:#B26A00; } #netbar.net-ok{ background:#2E7D32; }
+#netbar.on{ display:block; } #netbar.net-sync{ background:#B26A00; } #netbar.net-ok{ background:#2E7D32; } #netbar.net-off{ background:#55555C; }
 @media (min-width:900px){ #netbar{ bottom:24px; } }
 #toasts{ position:fixed; left:50%; transform:translateX(-50%); bottom:calc(100px + var(--safe-b)); z-index:80; display:flex; flex-direction:column; gap:8px; align-items:center; pointer-events:none; width:min(92vw,420px); }
 @media (min-width:900px){ #toasts{ bottom:28px; } }
@@ -306,3 +306,8 @@ body.dragging-note .sd-row[data-drop]{ transition:background .1s, box-shadow .1s
 .lg-err{ color:var(--danger); font-size:13px; min-height:18px; text-align:center; }
 .lg-card button{ height:46px; border-radius:14px; background:var(--accent); color:var(--accent-ink); font-weight:600; font-size:16px; }
 .lg-card button:disabled{ opacity:.5; }
+.lg-card .lg-alt{ background:transparent; color:var(--accent); font-weight:500; }
+/* «Usar sin cuenta» solo en la entrada de verdad; «Ahora no» solo si hay notas en el dispositivo. */
+#lg-close, .login.soft #lg-local{ display:none; }
+.login.soft #lg-close{ display:block; }
+#netbar.tap{ cursor:pointer; pointer-events:auto; }

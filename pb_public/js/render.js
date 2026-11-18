@@ -93,7 +93,7 @@ function listHTML() {
   if (tags.length) h += `<div class="chips">${tags.slice(0, 30).map(t => `<button class="chip${st.tag === t.name ? ' on' : ''}" data-act="toggleTag" data-arg="${esc(t.name)}">#${esc(t.name)}<span class="chip-n">${t.count}</span></button>`).join('')}</div>`;
   if (st.remote) {
     const rs = st.remote.results || [];
-    h += `<div class="sec-h">Resultados del buscador <span class="muted">${rs.length}${st.remote.took_ms != null ? ` · ${st.remote.took_ms} ms` : ''}</span><button class="chip" data-act="clearRemote">${I.close()} Quitar</button></div>`;
+    h += `<div class="sec-h">Resultados${st.remote.semantic ? ' por significado y texto' : ''} <span class="muted">${rs.length}${st.remote.took_ms != null ? ` · ${st.remote.took_ms} ms` : ''}</span><button class="chip" data-act="clearRemote">${I.close()} Quitar</button></div>`;
     if (!rs.length) h += `<div class="empty">Nada por ahí.</div>`;
     else h += `<div class="grid ${settings.layout}">${rs.map(r => { const n = noteById(r.id); return n ? cardHTML(n, r) : ''; }).join('')}</div>`;
     return h;
@@ -101,12 +101,12 @@ function listHTML() {
   const arr = listNotes();
   if (!arr.length) {
     if (!_dataReady) return h + `<div class="empty">Cargando…</div>`;
-    return h + `<div class="empty">${st.q ? 'Nada con ese texto. Pulsa Intro para buscar por significado.' : 'Sin notas todavía. Toca + para escribir la primera.'}</div>`;
+    return h + `<div class="empty">${st.q ? 'Nada con ese texto. Pulsa Intro para buscar también por significado.' : 'Sin notas todavía. Toca + para escribir la primera.'}</div>`;
   }
   const pinned = st.q ? [] : arr.filter(n => n.pinned), rest = st.q ? arr : arr.filter(n => !n.pinned);
   if (pinned.length) h += `<div class="sec-h">Fijadas</div><div class="grid ${settings.layout}">${pinned.map(n => cardHTML(n)).join('')}</div>`;
   if (rest.length) h += (pinned.length ? `<div class="sec-h">Notas</div>` : '') + `<div class="grid ${settings.layout}">${rest.map(n => cardHTML(n)).join('')}</div>`;
-  if (st.q) h += `<div class="hint">Intro busca por significado y tolera errores de escritura.</div>`;
+  if (st.q) h += `<div class="hint">${Sem.ready() ? 'Intro busca también por significado y tolera errores de escritura.' : Sem.enabled() && Sem.status !== 'error' ? `Intro tolera errores de escritura. La búsqueda por significado se está preparando (${esc(Sem.label().toLowerCase())}).` : 'Intro tolera errores de escritura.'}</div>`;
   return h;
 }
 
@@ -217,13 +217,20 @@ function settingsHTML() {
       ${row('Título automático en notas nuevas', tog('autoTitle', settings.autoTitle))}
       <p class="st-help">Con el ajuste activo, la primera línea de una nota nueva ya tiene formato de título, como en Apple Notes. Sin él, la nota empieza por cuerpo y el título se toma de la primera línea.</p>
     </div>
+    <div class="sec-h">Búsqueda</div><div class="st-card">
+      ${row('Buscar por significado', tog('semantic', Sem.enabled()))}
+      ${Sem.enabled() ? row('Estado', `<span class="st-val muted">${esc(Sem.label())}</span>`, Sem.status === 'error' ? 'semRetry' : '') : ''}
+      <p class="st-help">Todo se busca en este dispositivo, también sin conexión. Para buscar por significado, el navegador baja una vez un modelo de unos 130 MB (de tu servidor o, si no responde, de Hugging Face) y lee tus notas; ellas nunca salen de aquí.</p>
+    </div>
     <div class="sec-h">Datos</div><div class="st-card">
       ${row('Elementos eliminados recientemente', `<span class="st-val">${trashed().length}${I.chevron()}</span>`, 'goTrash')}
       ${row('Exportar todas las notas', `<span class="st-val">${I.download()}</span>`, 'exportAll')}
       ${row('Importar desde Obsidian', `<span class="st-val muted">próximamente</span>`)}
     </div>
     <div class="sec-h">Cuenta</div><div class="st-card">
-      ${row(esc(localStorage.getItem('pb_email') || ''), `<span class="st-val">${I.logout()}</span>`, 'logout')}
+      ${PBC.local
+        ? row('Sin cuenta', `<span class="st-val">Conectar${I.chevron()}</span>`, 'connectAccount') + `<p class="st-help">Tus notas viven solo en este navegador. Al conectar una cuenta se suben a ella y empiezan a sincronizarse.</p>`
+        : row(esc(localStorage.getItem('pb_email') || ''), `<span class="st-val">${I.logout()}</span>`, 'logout')}
     </div>
     <div class="sec-h">App</div><div class="st-card">
       ${row('Versión', `<span class="st-val muted">${APP_V}</span>`)}

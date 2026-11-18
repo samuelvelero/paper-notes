@@ -12,8 +12,8 @@ quien pone el suyo). Lo propio de quien publica vive fuera de git:
 
 ## Estado (10 nov 2026): 0.1.0, probada en el emulador
 
-Entrar, lista (cuadrícula/lista, fijadas, etiquetas, búsqueda local y la del
-buscador al confirmar), carpetas anidadas, papelera, ajustes, editor nativo
+Entrar, lista (cuadrícula/lista, fijadas, etiquetas, búsqueda en el teléfono:
+palabras al escribir y, al confirmar, palabras + errores + significado), carpetas anidadas, papelera, ajustes, editor nativo
 por bloques, enlace público, captura rápida flotante, dos tiles de ajustes
 rápidos, «Compartir a Paper Notes», dos widgets, atajos del icono y
 `papernotes://note/<id>`. **Falta validarla en un teléfono real** (teclado
@@ -22,6 +22,25 @@ real, 120/144 Hz, widgets en el launcher del fabricante).
 Fuera de v1, a propósito: seleccionar texto a través de varios bloques, tocar
 un enlace/etiqueta para seguirlo (tocar pone el cursor), subir imágenes sin
 conexión, historial de versiones, ContentProvider para Quick Search.
+
+## Sin servidor (17 nov 2026, probado en el emulador)
+
+La app es entera sin servidor: arranca de SQLite, escribe en la cola, busca
+(también por significado) y ve las imágenes (todas se guardan al disco al
+sincronizar). Al volver el servidor sube la cola y se pone al día sola.
+- **Nada se baja sin `verificar()`** (auth-refresh hace < 10 min): con un
+  token vencido PocketBase trata al cliente como invitado y los listados
+  salen vacíos, que en `bajar()` serían "borra todo lo local".
+- **Sesión vencida** (`vencida`): no se sale ni se borra; la lista ofrece
+  entrar (chip) y la cola espera.
+- **Sin cuenta** (`local`): «Usar sin cuenta» en la entrada. Igual que sin
+  red para siempre; al entrar, lo local NO se vacía (es de quien entra) y la
+  cola sube a esa cuenta. `puedeUsarse` = sesión o modo local.
+- **Búsqueda por significado** (`data/Semantica.kt`): multilingual-e5-small
+  con ONNX Runtime (la ÚNICA dependencia fuera de Google/JetBrains; motor
+  nativo solo para arm64-v8a y x86_64) y `core/Tokenizer.kt`. El modelo
+  (~135 MB) baja de `<servidor>/models/` y si no, de Hugging Face; solo por
+  red sin medir salvo que se pida en Ajustes. Vectores en `vecs.db`.
 
 ## Módulos
 
@@ -33,6 +52,12 @@ conexión, historial de versiones, ContentProvider para Quick Search.
   · `Inline.kt`: el formato inline como RANGOS sobre el texto (estilos y
     marcas), el mismo análisis que `inline()` de mdpm.js.
   · `Derive.kt`: título, texto plano, etiquetas, extracto (md.js) y fechas.
+  · `Busqueda.kt`: calco de `pb_public/js/searchcore.js` (palabras,
+    trigramas, RRF, fragmentos, trozos, hash). `Tokenizer.kt`: calco de
+    `tokenizer.js` (XLM-R: Precompiled + Metaspace + Unigram). Casos de oro:
+    `node android/scripts/oro-busqueda.js [tokenizer.json]` →
+    `golden/busqueda.json` y `golden/tokens.json`; `TokenizerTest` necesita
+    `-Ptokenizer=/ruta/a/tokenizer.json` (17 MB, fuera de git) o se salta.
   · Casos de oro: `node android/scripts/oro-md.js` pasa una lista de Markdown
     por el mdpm.js y el md.js de la web y escribe `golden/md.json`;
     `BlocksTest` exige lo mismo a Kotlin. Si cambia el dialecto en la web,

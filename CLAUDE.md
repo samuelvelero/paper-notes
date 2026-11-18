@@ -1,8 +1,10 @@
 # samukis-notes — contexto del proyecto
 
 App de notas personal al estilo **Apple Notes**: self-hosted, sin servidores de
-terceros para sincronizar, con búsqueda muy rápida (léxica y semántica) y un
-conector MCP para que Claude lea y escriba notas. Hermana de la app de tareas
+terceros para sincronizar, **offline-first de verdad** (la web y Android
+funcionan sin servidor, búsqueda incluida, y sincronizan al volver a
+encontrarlo), con búsqueda muy rápida (léxica y semántica, en el dispositivo)
+y un conector MCP para que Claude lea y escriba notas. Hermana de la app de tareas
 (estilo Things 3) y hereda su fórmula a propósito: PocketBase + Caddy + túnel
 de Cloudflare en un servidor de casa, PWA vanilla local-first, MCP en Node sin
 dependencias, y una app nativa de Android ("Notas") cuando la web esté madura.
@@ -35,6 +37,8 @@ del servidor (ignorado); los datos del despliegue, fuera del repo.
 - **Caddy** (`caddy/Caddyfile`): comprime, pone `Cache-Control` y separa las
   dos entradas: `:8093` (tailnet/LAN, todo abierto) y `:8094` (pública, solo
   `127.0.0.1`, con el panel, el login de superusuario y el registro cerrados).
+  Sirve también `/models/` desde `data/modelos` (el modelo de la búsqueda
+  por significado; se llena con `scripts/modelos.sh`).
   La pública la recoge un cloudflared que corre en el host y la publica como
   `notes.samukis.xyz`. Nunca comprimir `text/event-stream` (mata el SSE).
 - **Web** (`pb_public/`): HTML+CSS+JS vanilla, cero frameworks, cero build,
@@ -42,8 +46,10 @@ del servidor (ignorado); los datos del despliegue, fuera del repo.
   orden en que se cargan: `morphdom.js` y `prosemirror.js` (vendorizados),
   `md.js` (derivados), `mdpm.js` (Markdown ↔ documento ProseMirror, con el
   esquema del dialecto), `icons.js`, `state.js` (arrays, consultas, ajustes),
-  `idb.js`, `toast.js`, `sync.js` (PBC, cola con `base_version`, imágenes,
-  realtime, barra de red), `editor.js` (la única pieza que sabe de
+  `searchcore.js` (búsqueda léxica pura, compartida con el MCP), `search.js`
+  (la búsqueda del dispositivo y la semántica `Sem`), `idb.js`, `toast.js`,
+  `sync.js` (PBC, `Net`/`connect`: buscar el servidor y ponerse al día, cola
+  con `base_version`, imágenes en caché, realtime, barra de red), `editor.js` (la única pieza que sabe de
   ProseMirror: `editorOpen/editorMarkdown/editorSet/editorCmd/editorState`),
   `render.js` (HTML de cada vista + `paint()` con morph), `actions.js`
   (handler delegado `data-act`, autoguardado con debounce de 800 ms y
@@ -52,6 +58,14 @@ del servidor (ignorado); los datos del despliegue, fuera del repo.
   clic derecho = menú de la app; Shift+clic derecho y los campos de texto
   dejan el del navegador), `boot.js`.
   Con una nota abierta `paint()` NO repinta `#content` (ahí vive el editor).
+  **Sin servidor**: arranca de IndexedDB y nunca espera a la red; `connect()`
+  lo busca con espera creciente y, al encontrarlo, renueva la sesión, sube
+  la cola, baja todo y vuelve el realtime (también tras un corte del SSE).
+  **Nada se baja sin `auth-refresh` ok**: con un token vencido PocketBase
+  trata al cliente como invitado y los listados salen vacíos. Sesión
+  vencida = la app sigue y la barra ofrece entrar. **Sin cuenta**
+  (`notas.mode=local`): la cola crece sin subir y sube entera al conectar
+  una cuenta. Las imágenes subidas las guarda el SW en `notas-imagenes`.
   **ProseMirror** se reconstruye con `scripts/vendor-prosemirror.sh`
   (esbuild, IIFE global `PM`); es la única vendorización con build.
   **UI: la de Notas de HyperOS**, documentada en `docs/ui-hyperos.md` (tokens,
@@ -60,23 +74,33 @@ del servidor (ignorado); los datos del despliegue, fuera del repo.
   Las `#etiquetas` y los `[[enlaces]]` son texto decorado en el editor, no
   nodos. Las reglas de entrada convierten `# `, `- `, `1. `, `[] `, `> `,
   ```` ``` ````, `---`, `**x**`, `~~x~~`, `++x++` y `` `x` `` al teclear.
-- **Buscador** (`buscador/`, Python, la única pieza con dependencias):
-  SQLite propia en `data/buscador` con `fts_word` (unicode61 sin tildes:
-  prefijos y fragmentos `<mark>`), `fts_tri` (trigramas: errores
-  tipográficos) y `vec` (`sqlite-vec`, un vector por trozo con
-  `jinaai/jina-embeddings-v2-base-es`), fundidos con RRF. Valida el token
-  del usuario contra PocketBase y filtra por `owner`. Lo alimenta el hook
-  `pb_hooks/search.pb.js` (POST `/search/index` con `X-Index-Token`) y un
-  sync periódico de respaldo. Caddy pasa `/search*` sin recortar el prefijo.
-  Contrato completo en `buscador/README.md`. El modelo se cachea en el
-  volumen (`data/buscador/models`); cambiarlo recalcula los vectores.
+- **Búsqueda** (en cada dispositivo; el servicio `buscador` del servidor se
+  retiró el 17 nov 2026: su modelo de ~900 MB tumbaba la laptop de 1.8 GB).
+  Tres listas fundidas con RRF (k=60): palabras (prefijos, sin tildes,
+  título ×3), trigramas (errores de escritura) y significado. Lo léxico es
+  `pb_public/js/searchcore.js` (web y MCP) y `android/core/Busqueda.kt`
+  (calco, casos de oro). La semántica: **multilingual-e5-small** cuantizado
+  (ONNX, 384 dim, "query: "/"passage: ", media + norma), un vector por trozo
+  de ~700 caracteres (máx. 30 por nota), solo se recalcula lo que cambió
+  (hash FNV del texto). Se queda lo que se DESPEGA para esa pregunta
+  (z ≥ 2,2): e5 aprieta los cosenos y un umbral fijo no sirve. En la web va
+  en un worker (`embed-worker.js` + ONNX Runtime Web 1.31.1 vendorizado en
+  `js/ort/`, un hilo) con `tokenizer.js`, un tokenizador XLM-R propio
+  (Precompiled + Metaspace + Unigram) que da los mismos ids que la librería
+  de Hugging Face; en Android, `core/Tokenizer.kt` (su calco) y ONNX Runtime.
+  El modelo (`tokenizer.json` + `onnx/model_quantized.onnx`, ~135 MB) se
+  baja una vez: de `/models/` del propio servidor y si no, de Hugging Face
+  (`Xenova/multilingual-e5-small`); se valida lo que llega (PocketBase
+  responde 200 con su index.html a cualquier ruta). Cambiar de modelo =
+  otra carpeta en `/models/` y recalcular vectores.
 - **MCP** (`mcp/server.js`): un archivo, sin dependencias, modo stdio y modo
   HTTP tras `/mcp/<MCP_PATH_TOKEN>` (servicio `mcp`, Caddy lo enruta en las
   dos entradas). Siete herramientas en español (`notas_buscar`, `nota_leer`,
   `nota_crear`, `nota_agregar`, `nota_actualizar`, `notas_recientes`,
   `carpetas_listar`). Se autentica como usuario de `users` con
-  `MCP_NOTAS_EMAIL`/`MCP_NOTAS_PASSWORD`; busca en el buscador con ese token
-  y cae a `title ~ / plain ~` de PocketBase si no responde. Lee antes de
+  `MCP_NOTAS_EMAIL`/`MCP_NOTAS_PASSWORD`; busca con `searchcore.js` (palabras
+  + trigramas) sobre los textos de todas las notas: sin significado, que vive
+  en los dispositivos. Lee antes de
   escribir (`base_version`), solo manda `body`, nunca borra: `papelera: true`
   como máximo. Las carpetas deben existir (`crear_carpeta: true` para crear).
   Contrato en `mcp/README.md`.
@@ -149,15 +173,15 @@ PB_URL=http://127.0.0.1:8790 PB_ADMIN_EMAIL=… PB_ADMIN_PASSWORD=… node tests
 `mdpm.test.js` carga el ProseMirror vendorizado en un `vm` y hace el viaje
 Markdown → doc → Markdown con el esquema real. Para probar la web a mano:
 PocketBase local (arriba), un usuario de prueba creado por la API y el
-navegador en `http://127.0.0.1:8790`; el buscador no está ahí (Intro en la
-búsqueda avisa), el resto sí.
+navegador en `http://127.0.0.1:8790`. El modelo semántico baja de Hugging
+Face (en local no hay `/models/`). El panel del navegador de la app de
+escritorio no registra service workers en `127.0.0.1`: para probar el modo
+sin servidor, un Chrome aparte (puppeteer-core) contra el PocketBase local,
+apagándolo y encendiéndolo.
 
 `api-smoke.mjs` crea dos usuarios ficticios, verifica dueño, derivados,
 versiones, conflicto, aislamiento entre usuarios, carpetas y papelera, y los
-borra. Vale contra el servidor real. `search-smoke.mjs` hace lo mismo con el
-buscador (prefijos, tildes, errores tipográficos, semántica, filtros,
-aislamiento) y necesita el servicio levantado con Docker: no corre en local
-sin él. `mcp-smoke.mjs` arranca `mcp/server.js` por stdio con un usuario
+borra. Vale contra el servidor real. `mcp-smoke.mjs` arranca `mcp/server.js` por stdio con un usuario
 ficticio y recorre las siete herramientas contra ese mismo servidor.
 
 ## Importadores (`importers/`)
@@ -183,7 +207,7 @@ ficticio y recorre las siete herramientas contra ese mismo servidor.
   (`index.md` toma el nombre de su carpeta). Idempotente con
   `imported_from = obsidian:<ruta>` (ignora las de la papelera) y
   `--estado` para las imágenes subidas. Mismas credenciales que iCloud.
-  Lento con el buscador encendido: cada nota se indexa al crearse.
+  Cada nota nueva se indexa luego en cada dispositivo, no en el servidor.
 
 ## Despliegue
 
@@ -195,7 +219,9 @@ core.hooksPath scripts/hooks`) comprueba sintaxis y tests antes.
 En el servidor: `docker compose up -d --build`. Un cambio en `pb_hooks/` o
 `pb_migrations/` se recoge al reiniciar PocketBase (`docker compose restart
 pocketbase`); uno en `pb_public/` no necesita nada. Backup = la carpeta
-`data/pb_data`.
+`data/pb_data`. El modelo de la búsqueda por significado se baja una vez con
+`sh scripts/modelos.sh` (a `data/modelos`, que Caddy sirve en `/models/`).
+Al retirar un servicio del compose: `docker compose up -d --remove-orphans`.
 
 ## Convenciones
 

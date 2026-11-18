@@ -39,6 +39,10 @@ android {
         // llegó a 127 y lo nuevo tiene que instalarse encima.
         versionCode = 200 + build
         versionName = "0.1.1"
+        // ONNX Runtime trae su motor nativo para cada arquitectura (~35 MB
+        // sin comprimir cada una): el APK de teléfonos lleva solo arm64; el
+        // emulador (x86_64) entra en depuración y con -PpaperLocal.
+        ndk { abiFilters += listOf("arm64-v8a") }
         // El servidor que propone la pantalla de entrada (se puede cambiar ahí).
         buildConfigField("String", "SERVIDOR", "\"$servidor\"")
         // http solo en depuración: la beta y el release hablan https.
@@ -59,6 +63,7 @@ android {
             // Convive con la beta: es la de desarrollo, habla por http con el
             // PocketBase local y no pasa por R8.
             applicationIdSuffix = ".debug"
+            ndk { abiFilters += listOf("x86_64") }
             versionNameSuffix = "-debug"
             buildConfigField("String", "SERVIDOR", "\"http://10.0.2.2:8796\"")
             manifestPlaceholders["cleartext"] = "true"
@@ -79,6 +84,7 @@ android {
             signingConfig = signingConfigs.getByName("debug")
             matchingFallbacks += listOf("release")
             if (local) {
+                ndk { abiFilters += listOf("x86_64") }
                 buildConfigField("String", "SERVIDOR", "\"http://10.0.2.2:8796\"")
                 manifestPlaceholders["cleartext"] = "true"
             }
@@ -107,4 +113,6 @@ dependencies {
     implementation(libs.lifecycle.runtime.compose)
     // Instala los perfiles de arranque (los de Compose vienen en la librería).
     implementation(libs.profileinstaller)
+    // El modelo de la búsqueda por significado (data/Semantica.kt).
+    implementation(libs.onnxruntime.android)
 }

@@ -15,7 +15,7 @@
 <meta name="theme-color" content="#121214" media="(prefers-color-scheme: dark)">
 <!-- Regla dura (ver CLAUDE.md): al editar un js/css hay que subir el ?v=
      de TODOS, porque Caddy los cachea un año por URL. -->
-<link rel="stylesheet" href="/styles.css?v=7">
+<link rel="stylesheet" href="/styles.css?v=12">
 </head>
 <body>
 <div id="app" data-view="list">
@@ -41,25 +41,36 @@
   <form class="lg-card" onsubmit="event.preventDefault();doLogin()">
     <img class="lg-logo" src="/icons/icon-192.png" alt="">
     <h2>Paper Notes</h2>
-    <p class="lg-sub">Entra con tu cuenta</p>
+    <p class="lg-sub" id="lg-sub">Entra con tu cuenta</p>
     <input id="lg-email" type="email" placeholder="correo" autocomplete="username" required>
     <input id="lg-pass" type="password" placeholder="contraseña" autocomplete="current-password" required>
     <div id="lg-err" class="lg-err"></div>
     <button id="lg-btn" type="submit">Entrar</button>
+    <!-- Sin cuenta: todo queda en este navegador y sube el día que se conecte una. -->
+    <button id="lg-local" class="lg-alt" type="button" onclick="useLocal()">Usar sin cuenta</button>
+    <button id="lg-close" class="lg-alt" type="button" onclick="hideLogin()">Ahora no</button>
   </form>
 </div>
-<script src="/js/morphdom.js?v=7"></script>
-<script src="/js/prosemirror.js?v=7"></script>
-<script src="/js/md.js?v=7"></script>
-<script src="/js/mdpm.js?v=7"></script>
-<script src="/js/icons.js?v=7"></script>
-<script src="/js/state.js?v=7"></script>
-<script src="/js/idb.js?v=7"></script>
-<script src="/js/toast.js?v=7"></script>
-<script src="/js/sync.js?v=7"></script>
-<script src="/js/editor.js?v=7"></script>
-<script src="/js/render.js?v=7"></script>
-<script src="/js/actions.js?v=7"></script>
-<script src="/js/boot.js?v=7"></script>
+<script src="/js/morphdom.js?v=12"></script>
+<script src="/js/prosemirror.js?v=12"></script>
+<script src="/js/md.js?v=12"></script>
+<script src="/js/mdpm.js?v=12"></script>
+<script src="/js/icons.js?v=12"></script>
+<script src="/js/state.js?v=12"></script>
+<script src="/js/searchcore.js?v=12"></script>
+<script src="/js/search.js?v=12"></script>
+<script src="/js/idb.js?v=12"></script>
+<script src="/js/toast.js?v=12"></script>
+<script src="/js/sync.js?v=12"></script>
+<script src="/js/editor.js?v=12"></script>
+<script src="/js/render.js?v=12"></script>
+<script src="/js/actions.js?v=12"></script>
+<script src="/js/boot.js?v=12"></script>
+<!-- La búsqueda por significado corre en un worker que carga estos con
+     importScripts: van aquí para que el service worker los guarde con la
+     app y funcionen sin red. -->
+<link rel="prefetch" href="/js/embed-worker.js?v=12">
+<link rel="prefetch" href="/js/tokenizer.js?v=12">
+<link rel="prefetch" href="/js/ort/ort.wasm.min.js?v=12">
 </body>
 </html>

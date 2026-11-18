@@ -68,7 +68,7 @@ class MainActivity : ComponentActivity() {
             val alm = app.alm
             val ui = app.ui
             alm.cargado.await()
-            if (!alm.haySesion) return@launch
+            if (!alm.puedeUsarse) return@launch
             when (accion) {
                 ACCION_NUEVA -> { ui.aLista(ui.carpeta); val n = alm.nuevaNota(i.getStringExtra("carpeta") ?: ui.carpeta ?: ""); ui.abrirNota(n.id, nueva = true) }
                 ACCION_BUSCAR -> { ui.aLista(null); ui.enfocarBusqueda = true }

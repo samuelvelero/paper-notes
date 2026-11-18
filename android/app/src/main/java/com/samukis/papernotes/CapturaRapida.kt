@@ -124,7 +124,7 @@ class CapturaRapida : ComponentActivity() {
         lifecycleScope.launch {
             val alm = app.alm
             alm.cargado.await()
-            if (!alm.haySesion) {
+            if (!alm.puedeUsarse) {
                 Toast.makeText(this@CapturaRapida, "Entra primero en Paper Notes", Toast.LENGTH_LONG).show()
                 startActivity(Intent(this@CapturaRapida, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             } else if (texto.isNotBlank() || abrir) {

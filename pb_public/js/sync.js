@@ -10,6 +10,10 @@
 
 const PBC = {
   base: '',
+  /* Modo sin cuenta: todo vive en este navegador y la cola crece sin subir;
+     al entrar con una cuenta, la cola sube tal cual (boot.js). */
+  get local() { return localStorage.getItem('notas.mode') === 'local'; },
+  set local(v) { v ? localStorage.setItem('notas.mode', 'local') : localStorage.removeItem('notas.mode'); },
   get token() { return localStorage.getItem('pb_token') || ''; },
   set token(v) { v ? localStorage.setItem('pb_token', v) : localStorage.removeItem('pb_token'); },
   get uid() { return localStorage.getItem('pb_uid') || ''; },
@@ -25,7 +29,7 @@ const PBC = {
   logout() { this.token = ''; this.uid = ''; },
   /* Devuelve el JSON; en `__conflict` va la cabecera X-Note-Conflict si la hubo. */
   async api(method, path, body) {
-    if (!this.token && !path.includes('auth-with-password') && !path.includes('auth-refresh')) { showLogin('Sesión vencida, entra de nuevo.'); throw new Error('sesión vencida'); }
+    if (!this.token && !path.includes('auth-with-password') && !path.includes('auth-refresh')) { onSessionLost(); throw new Error('sesión vencida'); }
     const isFD = body instanceof FormData;
     const headers = this.token ? { Authorization: this.token } : {};
     if (!isFD) headers['Content-Type'] = 'application/json';
@@ -34,16 +38,27 @@ const PBC = {
     try { r = await fetch(this.base + path, { method, headers, body: body ? (isFD ? body : JSON.stringify(body)) : undefined, signal: ac.signal }); }
     catch (e) { const err = new Error(e.name === 'AbortError' ? 'el servidor no respondió a tiempo' : 'no se pudo conectar con el servidor'); err.status = 0; throw err; }
     finally { clearTimeout(tm); }
-    if (r.status === 401) { this.token = ''; showLogin('Sesión vencida, entra de nuevo.'); throw new Error('sesión vencida'); }
+    if (r.status === 401) { this.token = ''; onSessionLost(); const err = new Error('sesión vencida'); err.status = 401; throw err; }
     const data = r.status === 204 ? {} : await r.json().catch(() => ({}));
     if (!r.ok) { const err = new Error(data.message || ('HTTP ' + r.status)); err.status = r.status; err.data = data.data; throw err; }
     const c = r.headers.get('X-Note-Conflict');
     if (c) data.__conflict = c;
     return data;
   },
+  /* 'ok' | 'net' (no hay servidor) | 'auth' (sesión vencida). Es la ÚNICA
+     prueba de que el token vale: con uno vencido PocketBase no responde 401
+     sino que trata al cliente como invitado, y un listado de invitado sale
+     VACÍO. Por eso nada se baja (loadAll) sin un 'ok' antes. */
   async refresh() {
-    if (!this.token) return;
-    try { const d = await this.api('POST', '/api/collections/users/auth-refresh'); if (d.token) { this.token = d.token; this.uid = d.record && d.record.id || ''; if (d.record && d.record.settings) applyAccountSettings(d.record.settings); } } catch (_) { }
+    if (!this.token) return 'auth';
+    try {
+      const d = await this.api('POST', '/api/collections/users/auth-refresh');
+      if (!d.token) return 'auth';
+      this.token = d.token; this.uid = d.record && d.record.id || '';
+      if (d.record && d.record.settings) applyAccountSettings(d.record.settings);
+      Net.refreshedAt = Date.now();
+      return 'ok';
+    } catch (e) { return e.status === 401 || e.status === 403 || e.status === 404 ? 'auth' : 'net'; }
   },
   async listAll(col, sort, fields) {
     let page = 1, out = [];
@@ -81,7 +96,7 @@ const isEcho = id => { const t = _echo.get(id); return t && Date.now() - t < 400
 
 let _isDraining = false, _syncErr = '';
 async function drainSyncQueue() {
-  if (_isDraining) return;
+  if (_isDraining || PBC.local || !PBC.token || !Net.alive) return;
   _isDraining = true;
   try {
     const ops = await idbGetAllSync();
@@ -105,7 +120,7 @@ async function drainSyncQueue() {
         if (res && op.kind === 'notes') afterNoteSaved(op.id, res);
       } catch (e) {
         if (String(e.message).includes('sesión')) break;
-        if (e.status === 0) { fallo = e.message; break; }
+        if (e.status === 0) { fallo = e.message; Net.lost(); break; }
         if (op.method === 'DELETE' && e.status === 404) { await idbRemoveSync(op.id); continue; }
         fallo = e.message;
         continue;   // un fallo de ESTA operación no atasca las demás
@@ -141,6 +156,7 @@ function queueSave(kind, obj, opts) {
   clearTimeout(_pend.get(k));
   _pend.set(k, setTimeout(() => { _pend.delete(k); if (navigator.onLine) drainSyncQueue(); }, opts.now ? 0 : 500));
   netPing();
+  if (kind === 'notes' && typeof Sem !== 'undefined') Sem.schedule();
 }
 function createRec(kind, obj) {
   if (!obj || !obj.id) return;
@@ -210,11 +226,73 @@ async function restoreBlobUrls() {
   }
 }
 
-let _drainTimer = setInterval(() => { if (navigator.onLine) drainSyncQueue(); }, 5000);
+/* ─── la conexión: buscar el servidor, ponerse al día, no soltarlo ───
+   Sin servidor la app sigue entera (todo está en IndexedDB y la cola
+   espera). Cada 5 s: si hay servidor, sube la cola; si no, lo busca con
+   espera creciente (5 s, 10 s… hasta 1 min). Al encontrarlo: renueva la
+   sesión, sube la cola, baja todo, y vuelve el tiempo real. */
+const Net = {
+  alive: false, tries: 0, next: 0, busy: false, refreshedAt: 0, sessionLost: false,
+  lost() { if (this.alive) { this.alive = false; this.tries = 0; } this.backoff(); },
+  backoff() { this.tries++; this.next = Date.now() + Math.min(60000, 5000 * 2 ** Math.min(this.tries - 1, 4)); },
+};
+async function connect(force) {
+  if (PBC.local || !PBC.token || Net.busy) return false;
+  if (!force && Date.now() < Net.next) return false;
+  Net.busy = true;
+  try {
+    const r = await PBC.refresh();
+    if (r !== 'ok') { Net.alive = false; if (r === 'net') Net.backoff(); return false; }
+    Net.alive = true; Net.tries = 0; Net.sessionLost = false;
+    LS.set('autoTitle', settings.autoTitle);
+    await drainSyncQueue();
+    await loadAll();
+    _dataReady = true;
+    document.getElementById('login').classList.remove('on');
+    schedulePaint();
+    realtimeConnect();
+    afterSync();
+    return true;
+  } catch (e) { console.warn('sincronizar', e); Net.alive = false; Net.backoff(); return false; }
+  finally { Net.busy = false; netOk(); }
+}
+function syncTick() {
+  if (!navigator.onLine || PBC.local || !PBC.token) return;
+  if (!Net.alive) { connect(); return; }
+  drainSyncQueue();
+  if (Date.now() - Net.refreshedAt > 3600e3) PBC.refresh().then(r => { if (r === 'net') Net.lost(); });
+}
+let _drainTimer = setInterval(syncTick, 5000);
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) { clearInterval(_drainTimer); _drainTimer = null; }
-  else if (!_drainTimer) { _drainTimer = setInterval(() => { if (navigator.onLine) drainSyncQueue(); }, 5000); if (navigator.onLine) drainSyncQueue(); }
+  else if (!_drainTimer) { _drainTimer = setInterval(syncTick, 5000); Net.next = 0; syncTick(); }
 });
+/* Lo que toca cuando hay datos nuevos: índice de búsqueda e imágenes. */
+function afterSync() {
+  if (typeof Sem !== 'undefined') { if (Sem.worker) Sem.schedule(); else Sem.start(); }
+  cacheImages();
+}
+
+/* ─── imágenes sin servidor ───
+   El service worker sirve /api/files/ desde la caché `notas-imagenes`
+   (los nombres de archivo de PocketBase no se reutilizan: lo guardado vale
+   para siempre). Aquí se llena de una vez: todas las imágenes, en el tamaño
+   que pinta la app (800x0), y se borra lo que ya no existe. */
+let _imgBusy = false;
+async function cacheImages() {
+  if (_imgBusy || typeof caches === 'undefined' || !navigator.onLine || PBC.local) return;
+  _imgBusy = true;
+  try {
+    const c = await caches.open('notas-imagenes');
+    const want = new Set(attachments.filter(a => a.file).map(a => new URL(attUrl(a.id, '800x0'), location.href).href));
+    for (const req of await c.keys()) if (!want.has(req.url)) await c.delete(req);
+    for (const url of want) {
+      if (await c.match(url)) continue;
+      try { const r = await fetch(url); if (r.ok) await c.put(url, r); } catch (_) { break; }   // sin red: la próxima vez
+    }
+  } catch (e) { console.warn('imágenes', e); }
+  finally { _imgBusy = false; }
+}
 
 /* ─── realtime (SSE de PocketBase, a mano) ─── */
 let _es = null;
@@ -222,8 +300,13 @@ function realtimeConnect() {
   if (typeof EventSource === 'undefined') return;
   try { _es && _es.close(); } catch (_) { }
   _es = new EventSource(PBC.base + '/api/realtime');
+  let cortes = 0;
+  /* EventSource se reconecta solo; lo que pasó mientras estuvo caído no
+     llega por aquí, así que al volver se baja todo otra vez. */
+  _es.addEventListener('error', () => { cortes++; });
   _es.addEventListener('PB_CONNECT', async ev => {
     try { const { clientId } = JSON.parse(ev.data); await PBC.api('POST', '/api/realtime', { clientId, subscriptions: ['notes', 'folders', 'attachments'] }); } catch (_) { }
+    if (cortes) { cortes = 0; Net.alive = false; Net.next = 0; connect(true); }
   });
   const apply = kind => async ev => {
     let msg; try { msg = JSON.parse(ev.data); } catch (_) { return; }
@@ -243,6 +326,8 @@ function realtimeConnect() {
       if (kind === 'notes' && st.noteId === record.id && typeof onNoteChangedRemotely === 'function') onNoteChangedRemotely(obj);
     }
     schedulePaint();
+    if (kind === 'attachments') cacheImages();
+    else if (kind === 'notes' && typeof Sem !== 'undefined') Sem.schedule();
   };
   _es.addEventListener('notes', apply('notes'));
   _es.addEventListener('folders', apply('folders'));
@@ -269,6 +354,10 @@ function netOk() {
   clearTimeout(_netTimer);
   idbGetAllSync().then(ops => {
     const n = ops.length, plural = n === 1 ? 'cambio' : 'cambios';
+    b.onclick = null;
+    if (PBC.local) { b.className = ''; return; }
+    if (Net.sessionLost || !PBC.token) { b.textContent = `Sesión vencida${n ? ` · ${n} ${plural} guardados aquí` : ''} · Entrar`; b.className = 'on net-sync tap'; b.onclick = () => showLogin('', true); _netAviso = true; return; }
+    if (navigator.onLine && !Net.alive && Net.tries) { b.textContent = n ? `Sin servidor · ${n} ${plural} por subir` : 'Sin servidor · todo guardado aquí'; b.className = 'on net-off'; _netAviso = true; return; }
     if (!navigator.onLine) { b.textContent = n ? `Sin conexión · ${n} ${plural} por subir` : 'Sin conexión'; b.className = 'on'; _netAviso = true; return; }
     if (n) {
       const viejo = Math.min(...ops.map(o => o.ts || 0));
@@ -282,4 +371,4 @@ function netOk() {
 }
 function netPing() { clearTimeout(_netTimer); _netTimer = setTimeout(netOk, NET_LENTO + 100); }
 window.addEventListener('offline', netOk);
-window.addEventListener('online', () => { netOk(); if (navigator.onLine) drainSyncQueue(); });
+window.addEventListener('online', () => { netOk(); Net.next = 0; syncTick(); });

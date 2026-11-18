@@ -51,6 +51,14 @@ object Imagenes {
         }.also { synchronized(candados) { candados.remove(url) } }
     }
 
+    /** Deja la imagen en el disco sin decodificarla (para verla luego sin red).
+     *  false = no hubo red: quien llama deja de intentar con las demás. */
+    fun guardar(url: String): Boolean {
+        val f = File(dir, clave(url))
+        if (f.exists() && f.length() > 0) return true
+        return try { descargar(url, f); true } catch (e: java.io.IOException) { false } catch (e: Exception) { true }
+    }
+
     private fun descargar(url: String, destino: File) {
         val c = URL(url).openConnection() as HttpURLConnection
         try {

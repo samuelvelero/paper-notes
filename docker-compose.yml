@@ -14,6 +14,10 @@ services:
       - "127.0.0.1:8094:8094"
     volumes:
       - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      # El modelo de la búsqueda por significado (multilingual-e5-small, ~135
+      # MB): lo bajan la web y la app de Android UNA vez, de aquí primero y de
+      # Hugging Face si esto no responde. Se llena con scripts/modelos.sh.
+      - ./data/modelos:/srv/modelos:ro
       - caddy_data:/data
       - caddy_config:/config
     depends_on:
@@ -31,9 +35,6 @@ services:
       PB_ADMIN_EMAIL: ${PB_ADMIN_EMAIL:?define PB_ADMIN_EMAIL en .env}
       PB_ADMIN_PASSWORD: ${PB_ADMIN_PASSWORD:?define PB_ADMIN_PASSWORD en .env}
       TZ: ${TZ:-America/Lima}
-      # El hook pb_hooks/search.pb.js avisa al buscador de cada nota que cambia.
-      BUSCADOR_URL: http://buscador:8095
-      INDEX_TOKEN: ${INDEX_TOKEN:?define INDEX_TOKEN en .env}
     volumes:
       - ./data/pb_data:/pb/pb_data          # la base de datos (haz backup de esta carpeta)
       - ./pb_public:/pb/pb_public:ro        # la PWA: se edita sin reconstruir
@@ -45,36 +46,15 @@ services:
       timeout: 5s
       retries: 5
 
-  # El buscador: índice propio (FTS5 de palabras y trigramas + vectores con
-  # sqlite-vec) en /data, y el modelo de embeddings cacheado en /data/models.
-  # Lee TODAS las notas de PocketBase como superusuario y filtra por dueño en
-  # cada consulta, validando el token del usuario que pregunta. Caddy le pasa
-  # /search* en las dos entradas. Ver buscador/README.md.
-  buscador:
-    build: ./buscador
-    container_name: notes-buscador
-    restart: unless-stopped
-    expose:
-      - "8095"
-    environment:
-      PB_URL: http://pocketbase:8090
-      PB_ADMIN_EMAIL: ${PB_ADMIN_EMAIL}
-      PB_ADMIN_PASSWORD: ${PB_ADMIN_PASSWORD}
-      INDEX_TOKEN: ${INDEX_TOKEN:?define INDEX_TOKEN en .env}
-      EMBED_MODEL: ${EMBED_MODEL:-jinaai/jina-embeddings-v2-base-es}
-      SYNC_SECONDS: ${SYNC_SECONDS:-60}
-      TZ: ${TZ:-America/Lima}
-    volumes:
-      - ./data/buscador:/data
-    depends_on:
-      pocketbase:
-        condition: service_healthy
+  # Ya no hay servicio `buscador`: la búsqueda (palabras, errores de
+  # escritura y significado) corre en cada dispositivo, sin servidor. El
+  # modelo de ~900 MB no cabía en esta máquina de 1.8 GB y la tumbaba.
 
   # El conector MCP de Claude (web y móvil) en modo HTTP. Un solo archivo sin
   # dependencias: se monta, no se construye; tras cambiarlo basta
   # `docker compose restart mcp`. Solo lo alcanza Caddy por la red interna; la
   # URL pública es https://notes.samukis.xyz/mcp/<MCP_PATH_TOKEN>. Habla con
-  # PocketBase y con el buscador directamente (sin pasar por Caddy) con la
+  # PocketBase directamente (sin pasar por Caddy) con la
   # cuenta de usuario del .env, nunca con el superusuario.
   mcp:
     image: node:20-alpine
@@ -84,7 +64,8 @@ services:
     command: ["node", "server.js"]
     volumes:
       - ./mcp:/app:ro
-      # md.js es el MISMO de la web y los hooks: el MCP lo usa para presentar.
+      # md.js y searchcore.js son los MISMOS de la web: el MCP los usa para
+      # presentar y para buscar.
       - ./pb_public/js:/pbjs:ro
     expose:
       - "8092"
@@ -95,7 +76,6 @@ services:
       MCP_HTTP_PORT: "8092"
       MCP_PATH_TOKEN: ${MCP_PATH_TOKEN:?define MCP_PATH_TOKEN en .env}
       NOTAS_URL: http://pocketbase:8090
-      NOTAS_SEARCH_URL: http://buscador:8095/search
       NOTAS_EMAIL: ${MCP_NOTAS_EMAIL:?define MCP_NOTAS_EMAIL en .env}
       NOTAS_PASSWORD: ${MCP_NOTAS_PASSWORD:?define MCP_NOTAS_PASSWORD en .env}
       NOTAS_MD_JS: /pbjs/md.js

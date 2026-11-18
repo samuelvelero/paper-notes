@@ -67,7 +67,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun Raiz(alm: Almacen, ui: Ui) {
     Box(Modifier.fillMaxSize().background(C.bg)) {
-        if (!alm.haySesion) Entrada(alm, ui)
+        if (!alm.puedeUsarse || ui.entrada) Entrada(alm, ui)
         else AnimatedContent(
             targetState = ui.actual,
             transitionSpec = {
@@ -90,6 +90,7 @@ fun Raiz(alm: Almacen, ui: Ui) {
         CapaAviso(ui, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().imePadding().padding(bottom = 100.dp))
     }
     BackHandler(enabled = ui.hoja != null || ui.pila.size > 1) { ui.atras() }
+    BackHandler(enabled = ui.entrada && alm.puedeUsarse) { ui.entrada = false }
     LaunchedEffect(Unit) { alm.avisos.collect { ui.avisar(it) } }
 }
 
@@ -97,8 +98,8 @@ fun Raiz(alm: Almacen, ui: Ui) {
 
 @Composable
 fun Entrada(alm: Almacen, ui: Ui) {
-    var servidor by remember { mutableStateOf(TextFieldValue(BuildConfig.SERVIDOR)) }
-    var correo by remember { mutableStateOf(TextFieldValue("")) }
+    var servidor by remember { mutableStateOf(TextFieldValue(alm.sesion?.base ?: BuildConfig.SERVIDOR)) }
+    var correo by remember { mutableStateOf(TextFieldValue(alm.sesion?.email ?: "")) }
     var clave by remember { mutableStateOf(TextFieldValue("")) }
     var error by remember { mutableStateOf("") }
     var entrando by remember { mutableStateOf(false) }
@@ -109,7 +110,7 @@ fun Entrada(alm: Almacen, ui: Ui) {
         if (correo.text.isBlank() || clave.text.isEmpty()) return
         entrando = true; error = ""
         ambito.launch {
-            try { alm.entrar(servidor.text, correo.text, clave.text); ui.reiniciar() }
+            try { val eraLocal = alm.local; alm.entrar(servidor.text, correo.text, clave.text); ui.entrada = false; ui.reiniciar(); if (eraLocal) ui.avisar("Subiendo las notas del teléfono a tu cuenta…") }
             catch (e: Exception) { error = mensajeDeEntrada(e) }
             finally { entrando = false }
         }
@@ -121,7 +122,11 @@ fun Entrada(alm: Almacen, ui: Ui) {
         ) {
             Image(painterResource(R.drawable.logo), null, Modifier.size(64.dp).clip(RoundedCornerShape(18.dp)))
             Texto("Paper Notes", Modifier.padding(top = 6.dp), size = 24.sp, weight = FontWeight.Medium)
-            Texto("Entra con tu cuenta", Modifier.padding(bottom = 10.dp), size = 14.sp, color = C.muted)
+            Texto(when {
+                    alm.local -> "Conecta una cuenta: tus notas del teléfono se suben a ella."
+                    alm.vencida -> "Tu sesión venció. Tus notas siguen aquí; entra para sincronizarlas."
+                    else -> "Entra con tu cuenta"
+                }, Modifier.padding(bottom = 10.dp), size = 14.sp, color = C.muted, align = TextAlign.Center)
             Campo(servidor, { servidor = it }, "https://tu-servidor", opciones = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next))
             Campo(correo, { correo = it }, "correo", opciones = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Next))
             Campo(clave, { clave = it }, "contraseña", opciones = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done), oculto = true, alTerminar = ::entrar)
@@ -130,6 +135,12 @@ fun Entrada(alm: Almacen, ui: Ui) {
                 Modifier.fillMaxWidth().height(48.dp).clip(RoundedCornerShape(14.dp)).background(C.accent.copy(alpha = if (entrando) 0.5f else 1f)).toque(activo = !entrando, alPulsar = ::entrar),
                 contentAlignment = Alignment.Center,
             ) { Texto(if (entrando) "Entrando…" else "Entrar", size = 16.sp, weight = FontWeight.SemiBold, color = C.accentInk) }
+            /* Sin cuenta: todo queda en el teléfono y sube el día que se conecte una.
+               Con notas ya en el teléfono, «Ahora no» vuelve a ellas. */
+            val alt = if (alm.puedeUsarse) "Ahora no" else "Usar sin cuenta"
+            Box(Modifier.fillMaxWidth().height(46.dp).clip(RoundedCornerShape(14.dp)).toque(activo = !entrando) {
+                if (alm.puedeUsarse) ui.entrada = false else { alm.usarSinCuenta(); ui.reiniciar() }
+            }, contentAlignment = Alignment.Center) { Texto(alt, size = 16.sp, weight = FontWeight.Medium, color = C.accent) }
         }
     }
 }
@@ -259,12 +270,33 @@ fun PantallaAjustes(alm: Almacen, ui: Ui) {
                 Texto("Con el ajuste activo, la primera línea de una nota nueva ya tiene formato de título. Sin él, la nota empieza por cuerpo y el título se toma de la primera línea.",
                     Modifier.padding(start = 18.dp, end = 18.dp, bottom = 14.dp), size = 13.sp, color = C.muted, lineHeight = 18.5.sp)
             }
+            Seccion("Búsqueda")
+            TarjetaAjustes {
+                val sem = alm.sem
+                if (sem != null) {
+                    Row(Modifier.fillMaxWidth().heightIn(min = 54.dp).toque { sem.activar(!sem.activada) }.padding(horizontal = 18.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Texto("Buscar por significado", Modifier.weight(1f), size = 15.5.sp)
+                        Interruptor(sem.activada)
+                    }
+                    if (sem.activada) {
+                        val reintentar = sem.estado == com.samukis.papernotes.data.Semantica.Estado.ERROR || sem.estado == com.samukis.papernotes.data.Semantica.Estado.ESPERANDO_WIFI
+                        FilaAjuste(sem.etiqueta(), valor = "", icono = if (reintentar) Ico.restore else null, alPulsar = if (reintentar) ({ sem.arrancar(forzar = true) }) else null)
+                    }
+                }
+                Texto("Todo se busca en el teléfono, también sin conexión. Para buscar por significado se baja una vez un modelo de unos 135 MB (de tu servidor o, si no responde, de Hugging Face; solo por Wi-Fi) y se leen tus notas: ellas no salen del teléfono.",
+                    Modifier.padding(start = 18.dp, end = 18.dp, bottom = 14.dp, top = 4.dp), size = 13.sp, color = C.muted, lineHeight = 18.5.sp)
+            }
             Seccion("Datos")
             TarjetaAjustes {
                 FilaAjuste("Elementos eliminados recientemente", valor = alm.datos.papelera.size.toString(), icono = Ico.chevron) { ui.ir(Pantalla.Papelera) }
             }
             Seccion("Cuenta")
-            TarjetaAjustes {
+            if (alm.local) TarjetaAjustes {
+                FilaAjuste("Sin cuenta", valor = "Conectar", icono = Ico.chevron) { ui.entrada = true }
+                Texto("Tus notas viven solo en este teléfono. Al conectar una cuenta se suben a ella y empiezan a sincronizarse.",
+                    Modifier.padding(start = 18.dp, end = 18.dp, bottom = 14.dp), size = 13.sp, color = C.muted, lineHeight = 18.5.sp)
+            } else TarjetaAjustes {
+                if (alm.vencida) FilaAjuste("Sesión vencida", valor = "Entrar", icono = Ico.chevron) { ui.entrada = true }
                 FilaAjuste(alm.sesion?.email ?: "", valor = "", icono = Ico.logout) {
                     val n = alm.pendientes
                     ui.confirmar("¿Cerrar sesión?", if (n > 0) "Hay $n ${if (n == 1) "cambio" else "cambios"} sin subir que se perderían." else "Las notas siguen en el servidor.", "Cerrar sesión", peligro = n > 0) { alm.salir(); ui.reiniciar() }
