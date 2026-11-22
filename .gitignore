@@ -13,3 +13,6 @@ pb_public/apk/
 # Estado de los importadores (ids de un servidor concreto)
 obsidian-subidos.json
 adjuntos/subidos.json
+
+# Logs de la pasada automática del backlog (backlog/trabajar.ps1)
+backlog/logs/
