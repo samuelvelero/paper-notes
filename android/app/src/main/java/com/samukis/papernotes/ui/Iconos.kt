@@ -24,6 +24,7 @@ object Ico {
     val chevron: ImageVector by lazy { icono { p("m9 6 6 6-6 6") } }
     val chevDown: ImageVector by lazy { icono { p("m6 9 6 6 6-6") } }
     val move: ImageVector by lazy { icono { p("M3.5 7.5A2 2 0 0 1 5.5 5.5h4l2 2h7a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"); p("M12 10.5v6M9.5 13l2.5-2.5 2.5 2.5") } }
+    val report: ImageVector by lazy { icono { p("M5.5 20.5V4.5"); p("M5.5 5h10.5l-2 3.5 2 3.5H5.5") } }
     val history: ImageVector by lazy { icono { c(12f, 12f, 8.5f); p("M12 7.5V12l3 2") } }
     val tag: ImageVector by lazy { icono { p("M3.5 12.5v-7a2 2 0 0 1 2-2h7l8 8-9 9z"); c(8f, 8f, 1.2f, relleno = true) } }
     val note: ImageVector by lazy { icono { r(5f, 3.5f, 14f, 17f, 2.5f); p("M8.5 8.5h7M8.5 12h7M8.5 15.5h4") } }

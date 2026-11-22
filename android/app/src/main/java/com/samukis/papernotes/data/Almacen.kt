@@ -440,6 +440,7 @@ class Almacen(private val ctx: Context) {
         } catch (e: Exception) {
             /* Un fallo al fundir no debe tumbar a quien llama (la entrada, el tiempo real). */
             android.util.Log.e("Paper", "bajar", e)
+            com.samukis.papernotes.ui.Reporte.anotar("bajar", e.stackTraceToString().take(600))
         } finally { bajando = false }
     }
 

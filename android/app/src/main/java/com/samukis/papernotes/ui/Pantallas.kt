@@ -250,6 +250,7 @@ private val DISENOS = listOf("grid" to "Ver en cuadrícula", "list" to "Ver en l
 
 @Composable
 fun PantallaAjustes(alm: Almacen, ui: Ui) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
     fun elegir(titulo: String, opciones: List<Pair<String, String>>, actual: String, poner: (String) -> Unit) =
         ui.menu(titulo, opciones.map { (v, l) -> ItemMenu(l, marcado = v == actual) { poner(v) } })
     Column(Modifier.fillMaxSize().background(C.bg).statusBarsPadding()) {
@@ -304,7 +305,10 @@ fun PantallaAjustes(alm: Almacen, ui: Ui) {
                 FilaAjuste("Servidor", valor = (alm.sesion?.base ?: "").removePrefix("https://").removePrefix("http://"), icono = null, alPulsar = null)
             }
             Seccion("App")
-            TarjetaAjustes { FilaAjuste("Versión", valor = BuildConfig.VERSION_NAME, icono = null, alPulsar = null) }
+            TarjetaAjustes {
+                FilaAjuste("Versión", valor = BuildConfig.VERSION_NAME, icono = null, alPulsar = null)
+                FilaAjuste("Reportar un problema", valor = "", icono = Ico.report) { ui.pedirReporte(ctx, alm) }
+            }
         }
     }
 }

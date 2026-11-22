@@ -37,6 +37,7 @@ function sideHTML() {
   h += row('trash', I.trash(), 'Eliminadas', trashed().length, st.view === 'trash');
   h += `</div><div class="sd-foot">
     ${swUpdateReady ? `<button class="sd-row sd-upd" data-act="reload"><span class="sd-ico">${I.restore()}</span><span class="sd-lbl">Actualizar la app</span></button>` : ''}
+    <button class="sd-row" data-act="report"><span class="sd-ico">${I.report()}</span><span class="sd-lbl">Reportar un problema</span></button>
     <button class="sd-row" data-act="goSettings"><span class="sd-ico">${I.settings()}</span><span class="sd-lbl">Ajustes</span></button>
   </div>`;
   return h;
@@ -235,6 +236,7 @@ function settingsHTML() {
     <div class="sec-h">App</div><div class="st-card">
       ${row('Versión', `<span class="st-val muted">${APP_V}</span>`)}
       ${row('Buscar actualización', `<span class="st-val">${I.restore()}</span>`, 'reloadFresh')}
+      ${row('Reportar un problema', `<span class="st-val">${I.report()}</span>`, 'report')}
     </div>
   </div>`;
 }

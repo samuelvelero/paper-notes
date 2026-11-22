@@ -59,7 +59,11 @@ class Api(private val base: () -> String, private val token: () -> String?) {
                     BufferedReader(InputStreamReader(s, Charsets.UTF_8)).readText()
                 } ?: ""
                 val data = if (code == 204 || txt.isBlank()) JsonObject(emptyMap()) else runCatching { json.parseToJsonElement(txt) }.getOrElse { JsonObject(emptyMap()) }
-                if (code !in 200..299) throw ErrorApi(code, ((data as? JsonObject)?.get("message")).s ?: "HTTP $code")
+                if (code !in 200..299) {
+                    val msg = ((data as? JsonObject)?.get("message")).s ?: "HTTP $code"
+                    com.samukis.papernotes.ui.Reporte.anotar("http $code", "$metodo ${path.substringBefore('?')}: $msg")   // para «Reportar un problema»
+                    throw ErrorApi(code, msg)
+                }
                 data
             } catch (e: ErrorApi) { throw e }
             catch (e: IOException) { throw ErrorApi(0, "no se pudo conectar con el servidor") }

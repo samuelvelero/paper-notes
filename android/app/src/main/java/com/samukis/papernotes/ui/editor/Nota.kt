@@ -151,7 +151,7 @@ fun PantallaNota(alm: Almacen, ui: Ui, id: String, nueva: Boolean) {
                         },
                     ))
                 }
-                BotonIcono(Ico.more) { guardar(); foco.clearFocus(); ui.menu(null, menuNota(alm, ui, id)) }
+                BotonIcono(Ico.more) { guardar(); foco.clearFocus(); ui.menu(null, menuNota(alm, ui, id, ctx = ctx)) }
             }
         }
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = lista, contentPadding = PaddingValues(start = M.gutter, end = M.gutter, top = 4.dp)) {

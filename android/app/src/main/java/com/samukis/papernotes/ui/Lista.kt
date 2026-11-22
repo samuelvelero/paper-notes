@@ -239,6 +239,7 @@ fun menuNota(alm: Almacen, ui: Ui, id: String, conAbrir: Boolean = false, ctx: C
     }
     items += ItemMenu("Mover a…", Ico.move) { ui.hoja = { HojaMover(alm, ui, id) } }
     items += ItemMenu(if (n.share.isEmpty()) "Compartir enlace público" else "Enlace público…", Ico.link) { ui.hoja = { HojaCompartir(alm, ui, id) } }
+    if (ctx != null && !conAbrir) items += ItemMenu("Reportar un problema", Ico.report) { ui.pedirReporte(ctx, alm) }
     items += ItemMenu("Mover a la papelera", Ico.trash, peligro = true) { aPapelera(alm, ui, id) }
     return items
 }

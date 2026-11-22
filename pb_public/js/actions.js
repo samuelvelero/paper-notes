@@ -174,6 +174,7 @@ function noteMenuItems(id, withOpen) {
     { label: 'Mover a…', icon: I.move(), run: () => moveNoteModal(n.id) },
     { label: n.share ? 'Enlace público…' : 'Compartir enlace público', icon: I.link(), run: () => shareLink(n.id) },
     { label: 'Historial de versiones', icon: I.history(), run: () => openHistory(n.id) },
+    { label: 'Reportar un problema', icon: I.report(), run: () => { if (st.noteId !== n.id) openNote(n.id); repOpen(); } },
     { label: 'Copiar como Markdown', icon: I.code(), run: () => { if (st.noteId === n.id) flushSave(); navigator.clipboard && navigator.clipboard.writeText(n.body).then(() => toast('Markdown copiado')); } },
     { sep: true },
     { label: 'Mover a la papelera', icon: I.trash(), danger: true, run: () => trashNote(n.id) },
@@ -565,6 +566,7 @@ document.addEventListener('click', e => {
     case 'semRetry': Sem.stop(); Sem.start(); break;
     case 'reload': location.reload(); break;
     case 'reloadFresh': location.href = '/?fresh=1'; break;
+    case 'report': repOpen(); break;
   }
 });
 document.addEventListener('change', e => {

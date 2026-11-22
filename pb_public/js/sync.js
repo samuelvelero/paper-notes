@@ -271,6 +271,7 @@ document.addEventListener('visibilitychange', () => {
 function afterSync() {
   if (typeof Sem !== 'undefined') { if (Sem.worker) Sem.schedule(); else Sem.start(); }
   cacheImages();
+  if (typeof repFlush === 'function') repFlush();   // reportes que esperaban (report.js)
 }
 
 /* ─── imágenes sin servidor ───

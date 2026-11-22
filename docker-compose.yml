@@ -35,6 +35,9 @@ services:
       PB_ADMIN_EMAIL: ${PB_ADMIN_EMAIL:?define PB_ADMIN_EMAIL en .env}
       PB_ADMIN_PASSWORD: ${PB_ADMIN_PASSWORD:?define PB_ADMIN_PASSWORD en .env}
       TZ: ${TZ:-America/Lima}
+      # El endpoint de reportes de Do (https://<do>/report/<REPORT_TOKEN>): adonde
+      # POST /api/report reenvía el botón «Reportar un problema». Vacío = 503.
+      DO_REPORT_URL: ${DO_REPORT_URL:-}
     volumes:
       - ./data/pb_data:/pb/pb_data          # la base de datos (haz backup de esta carpeta)
       - ./pb_public:/pb/pb_public:ro        # la PWA: se edita sin reconstruir

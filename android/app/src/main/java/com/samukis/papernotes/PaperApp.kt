@@ -33,6 +33,7 @@ class PaperApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        com.samukis.papernotes.ui.Reporte.instalar(this)
         Imagenes.iniciar(this)
         alm = Almacen(this)
         ui = Ui(this)
@@ -44,7 +45,7 @@ class PaperApp : Application() {
         ProcessLifecycleOwner.get().lifecycle.addObserver(LifecycleEventObserver { _, e ->
             when (e) {
                 /* La búsqueda por significado arranca al verse (sin Wi-Fi espera). */
-                Lifecycle.Event.ON_START -> { alm.alVolver(); if (alm.puedeUsarse) sem.arrancar() }
+                Lifecycle.Event.ON_START -> { alm.alVolver(); if (alm.puedeUsarse) sem.arrancar(); com.samukis.papernotes.ui.Reporte.reintentar(this, alm) }
                 Lifecycle.Event.ON_STOP -> { alm.alIrse(); if (alm.pendientes > 0) Refresco.subirPronto(this) }
                 else -> {}
             }
