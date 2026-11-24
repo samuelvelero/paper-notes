@@ -42,8 +42,15 @@ function sideHTML() {
   </div>`;
   return h;
 }
-function folderRowsHTML(parent, depth) {
-  return folderChildren(parent).map(f => `<button class="sd-row sd-f${st.view !== 'trash' && st.folder === f.id ? ' on' : ''}" style="--d:${depth}" data-act="goFolder" data-arg="${f.id}" data-folder="${f.id}" data-drop="${f.id}"><span class="sd-ico">${st.folder === f.id ? I.folderOpen() : I.folder()}</span><span class="sd-lbl">${esc(f.name)}</span><span class="sd-cnt">${folderCount(f.id) || ''}</span></button>` + folderRowsHTML(f.id, depth + 1)).join('');
+/* draggable: las filas se reordenan arrastrando entre hermanas (actions.js).
+   La flechita solo sale si hay subcarpetas; contraída, no se pintan. */
+function folderRowsHTML(parent, depth, shut) {
+  shut = shut || foldShut();
+  return folderChildren(parent).map(f => {
+    const kids = folderChildren(f.id).length > 0, open = kids && !shut.has(f.id);
+    const fold = kids ? `<span class="sd-fold${open ? ' open' : ''}" style="--d:${depth}" data-act="toggleFold" data-arg="${f.id}" title="${open ? 'Contraer' : 'Expandir'}">${I.chevron()}</span>` : '';
+    return `<button class="sd-row sd-f${st.view !== 'trash' && st.folder === f.id ? ' on' : ''}" style="--d:${depth}" draggable="true" data-act="goFolder" data-arg="${f.id}" data-folder="${f.id}" data-drop="${f.id}">${fold}<span class="sd-ico">${st.folder === f.id ? I.folderOpen() : I.folder()}</span><span class="sd-lbl">${esc(f.name)}</span><span class="sd-cnt">${folderCount(f.id) || ''}</span></button>` + (open ? folderRowsHTML(f.id, depth + 1, shut) : '');
+  }).join('');
 }
 
 /* ─── cabeceras ─── */

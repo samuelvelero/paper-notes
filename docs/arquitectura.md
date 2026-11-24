@@ -43,7 +43,9 @@
   `render.js` (HTML de cada vista + `paint()` con morph), `actions.js`
   (handler delegado `data-act`, autoguardado con debounce de 800 ms y
   guardado inmediato al salir, menús, modales, arrastrar tarjetas a las
-  carpetas de la barra lateral con `data-drop`, y el menú contextual propio:
+  carpetas de la barra lateral con `data-drop`, reordenar carpetas arrastrando
+  entre hermanas (renumera `folders.order` a «0001», «0002»…) y contraerlas
+  (por dispositivo, `notas.collapsed` en localStorage), y el menú contextual propio:
   clic derecho = menú de la app; Shift+clic derecho y los campos de texto
   dejan el del navegador), `boot.js`.
   Con una nota abierta `paint()` NO repinta `#content` (ahí vive el editor).

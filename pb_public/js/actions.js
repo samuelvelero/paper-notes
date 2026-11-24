@@ -7,7 +7,7 @@
 /* ─── navegación ─── */
 function navPush() { try { history.pushState({ v: st.view, n: st.noteId, f: st.folder }, ''); } catch (_) { } }
 function goList(folder) {
-  if (folder !== undefined) { st.folder = folder; st.tag = null; }
+  if (folder !== undefined) { st.folder = folder; st.tag = null; if (folder) revealFolder(folder); }
   st.view = 'list'; st.remote = null;
   paint();
 }
@@ -377,6 +377,72 @@ document.addEventListener('drop', e => {
   if (dest === 'trash') trashNote(id); else moveNoteTo(id, dest);
 });
 
+/* ─── contraer y reordenar carpetas en la barra lateral ─── */
+function toggleFold(id) {
+  const s = foldShut();
+  if (!s.delete(id)) s.add(id);
+  LS.set('collapsed', [...s]);
+  paint();
+}
+/* Abrir una carpeta que quedó dentro de una contraída despliega a sus
+   madres: si no, la fila marcada no se vería. */
+function revealFolder(id) {
+  const s = foldShut(); let f = folderById(id), changed = false, guard = 0;
+  while (f && f.parent && guard++ < 50) { if (s.delete(f.parent)) changed = true; f = folderById(f.parent); }
+  if (changed) LS.set('collapsed', [...s]);
+}
+/* Deja `id` antes (o después) de `targetId`, que tiene que ser su hermana:
+   meter una carpeta dentro de otra sigue siendo cosa de Mover. Se renumeran
+   TODAS las hermanas («0001», «0002»…) porque las importadas traen `order`
+   vacío y empatarían; solo se encolan las que cambian. Las nuevas llevan
+   Date.now() y caen al final. */
+function reorderFolder(id, targetId, after) {
+  const f = folderById(id), t = folderById(targetId);
+  if (!f || !t || f === t || (f.parent || '') !== (t.parent || '')) return;
+  const sibs = folderChildren(f.parent).filter(x => x !== f);
+  sibs.splice(sibs.indexOf(t) + (after ? 1 : 0), 0, f);
+  sibs.forEach((x, i) => { const o = String(i + 1).padStart(4, '0'); if (x.order !== o) { x.order = o; queueSave('folders', x); } });
+  paint();
+}
+/* El arrastre: una raya arriba o abajo de la fila de destino según en qué
+   mitad esté el puntero. */
+let _dragFolder = null, _lineEl = null, _lineAfter = false;
+function setFolderLine(el, after) {
+  if (_lineEl) _lineEl.classList.remove('drop-before', 'drop-after');
+  _lineEl = el; _lineAfter = after;
+  if (el) el.classList.add(after ? 'drop-after' : 'drop-before');
+}
+document.addEventListener('dragstart', e => {
+  const row = e.target.closest && e.target.closest('.sd-f[data-folder]');
+  if (!row) return;
+  _dragFolder = row.dataset.folder;
+  e.dataTransfer.effectAllowed = 'move';
+  try { e.dataTransfer.setData('text/plain', (folderById(_dragFolder) || {}).name || 'Carpeta'); } catch (_) { }
+  row.classList.add('dragging');
+});
+document.addEventListener('dragend', () => {
+  document.querySelectorAll('.sd-f.dragging').forEach(r => r.classList.remove('dragging'));
+  setFolderLine(null); _dragFolder = null;
+});
+document.addEventListener('dragover', e => {
+  if (!_dragFolder) return;
+  const row = e.target.closest && e.target.closest('.sd-f[data-folder]');
+  const f = folderById(_dragFolder), t = row && folderById(row.dataset.folder);
+  const ok = f && t && f !== t && (f.parent || '') === (t.parent || '');
+  if (!ok) { setFolderLine(null); return; }
+  const r = row.getBoundingClientRect();
+  setFolderLine(row, e.clientY > r.top + r.height / 2);
+  e.preventDefault();
+  e.dataTransfer.dropEffect = 'move';
+});
+document.addEventListener('drop', e => {
+  if (!_dragFolder || !_lineEl) return;
+  e.preventDefault();
+  const id = _dragFolder, target = _lineEl.dataset.folder, after = _lineAfter;
+  setFolderLine(null);
+  reorderFolder(id, target, after);
+});
+
 /* ─── clic derecho: el menú de la app en vez del de Chrome ───
    Cada zona tiene sus acciones (tarjeta, carpeta, papelera, editor…). Con
    Shift + clic derecho sale el menú del navegador (inspeccionar, revisar la
@@ -540,6 +606,7 @@ document.addEventListener('click', e => {
     case 'newFolder': newFolder(''); break;
     case 'newFolderFromMove': { const mid = st.moveId || st.noteId; closeModal(); promptFolder('Nueva carpeta', '', name => { const f = { id: genId(), name, parent: '', order: String(Date.now()), icon: '' }; folders.push(f); createRec('folders', f); const n = noteById(mid); if (n) { n.folder = f.id; queueSave('notes', n); } paint(); }); break; }
     case 'folderMenu': e.stopPropagation(); folderMenu(arg, el); break;
+    case 'toggleFold': e.stopPropagation(); toggleFold(arg); break;
     case 'moveNote': moveNoteModal(arg); break;
     case 'moveTo': { const mid = st.moveId || st.noteId; closeModal(); moveNoteTo(mid, arg); break; }
     case 'noteMenu': noteMenu(el); break;

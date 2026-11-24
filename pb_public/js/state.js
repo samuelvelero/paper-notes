@@ -55,6 +55,9 @@ function folderChildren(parent) {
   return folders.filter(f => (f.parent || '') === (parent || '')).sort(folderCmp);
 }
 const folderCmp = (a, b) => (a.order || '').localeCompare(b.order || '') || a.name.localeCompare(b.name, 'es');
+/* Carpetas contraídas en la barra lateral: de ESTE dispositivo (Samuel no
+   quiso que se sincronice), así que van en localStorage y no en `folders`. */
+const foldShut = () => new Set(LS.get('collapsed', []));
 const folderDepth = id => { let d = 0, f = folderById(id); while (f && f.parent && d < 50) { d++; f = folderById(f.parent); } return d; };
 /* Conteo de notas activas por carpeta (incluye subcarpetas). */
 function folderCount(id) {

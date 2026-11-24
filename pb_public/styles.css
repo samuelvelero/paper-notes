@@ -276,6 +276,16 @@ input,select{ font:inherit; }
 body.dragging-note .sd-row[data-drop]{ transition:background .1s, box-shadow .1s; }
 .sd-row.drop-on{ background:var(--accent-soft); color:var(--text); box-shadow:inset 0 0 0 1.5px var(--accent); }
 .sd-row.drop-on .sd-ico{ color:var(--accent); }
+/* reordenar carpetas: la raya de dónde cae, y la flechita de contraer, que
+   vive en la sangría para no mover los iconos */
+.sd-f{ position:relative; }
+.sd-f.dragging{ opacity:.45; }
+.sd-f.drop-before{ box-shadow:inset 0 2px 0 var(--accent); }
+.sd-f.drop-after{ box-shadow:inset 0 -2px 0 var(--accent); }
+.sd-fold{ position:absolute; top:0; bottom:0; left:calc(var(--d,0) * 16px); width:12px; display:flex; align-items:center; justify-content:center; color:var(--muted); border-radius:6px; }
+.sd-fold:hover{ color:var(--text); }
+.sd-fold svg{ width:12px; height:12px; transition:transform .15s; }
+.sd-fold.open svg{ transform:rotate(90deg); }
 
 /* ============ Nota compartida (/shared/<token>, solo lectura) ============ */
 .shared-body{ background:var(--surface); }
