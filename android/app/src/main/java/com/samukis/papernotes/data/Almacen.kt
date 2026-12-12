@@ -392,10 +392,20 @@ class Almacen(private val ctx: Context) {
         try {
             val marca = ultimaSync
             val completa = marca == null
-            val notas = api.listar("notes", filtro = marca?.let { "updated >= \"$it\"" }).map(::notaDe)
+            var notas = api.listar("notes", filtro = marca?.let { "updated >= \"$it\"" }).map(::notaDe)
             val ids = if (completa) notas.mapTo(HashSet()) { it.id } else api.listar("notes", campos = "id", porPagina = 1000).mapTo(HashSet()) { it["id"].txt }
+            /* La marca solo trae lo que cambió: una nota que está en el servidor
+               pero no aquí (se perdió en el teléfono, p. ej. la versión vieja
+               que con un token vencido borraba todo lo local y dejaba la marca)
+               no volvería nunca. Si falta alguna, se baja todo otra vez. */
+            var rehacer = false
+            if (!completa) {
+                val aqui = datos.notas.mapTo(HashSet()) { it.id }
+                rehacer = ids.any { it !in aqui && "notes:$it" !in pend }
+                if (rehacer) notas = api.listar("notes").map(::notaDe)
+            }
             val carpetas = api.listar("folders").map(::carpetaDe)
-            val adjuntos = api.listar("attachments", filtro = marca?.let { "updated >= \"$it\"" }, campos = "id,note,file").map(::adjuntoDe)
+            val adjuntos = api.listar("attachments", filtro = marca?.takeIf { !rehacer }?.let { "updated >= \"$it\"" }, campos = "id,note,file").map(::adjuntoDe)
             sinRed = false
 
             val locales = datos.notas.associateByTo(LinkedHashMap()) { it.id }
