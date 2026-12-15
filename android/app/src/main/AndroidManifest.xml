@@ -6,6 +6,12 @@
          condición de red: sin este permiso JobScheduler lanza SecurityException. -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
+    <!-- Leer las notas desde un buscador de fuera (Buscador.kt). De firma:
+         solo lo obtiene una app firmada con la misma llave que esta. -->
+    <permission
+        android:name="${applicationId}.permission.LEER_NOTAS"
+        android:protectionLevel="signature" />
+
     <application
         android:name=".PaperApp"
         android:label="@string/app_name"
@@ -86,5 +92,12 @@
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_rapido" />
         </receiver>
         <service android:name=".widget.ServicioLista" android:exported="false" android:permission="android.permission.BIND_REMOTEVIEWS" />
+
+        <!-- Las notas para Quick Search (o lo que se firme con la misma llave). -->
+        <provider
+            android:name=".Buscador"
+            android:authorities="${applicationId}.search"
+            android:exported="true"
+            android:readPermission="${applicationId}.permission.LEER_NOTAS" />
     </application>
 </manifest>
