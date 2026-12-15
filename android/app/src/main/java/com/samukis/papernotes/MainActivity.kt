@@ -21,10 +21,14 @@ import kotlinx.coroutines.launch
  * widgets, el tile de buscar y los enlaces `papernotes://note/<id>`.
  */
 class MainActivity : ComponentActivity() {
+    /** Volver a la app que abrió la nota (ver `Ui.desdeFuera`). */
+    private val salir: () -> Unit = { moveTaskToBack(true) }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         pedirTasaMaxima()
+        app.ui.alSalir = salir
         if (savedInstanceState == null) manejar(intent)
         setContent {
             PaperTheme {
@@ -55,6 +59,11 @@ class MainActivity : ComponentActivity() {
             window.attributes = window.attributes.apply { preferredDisplayModeId = mejor.modeId }
     }
 
+    override fun onDestroy() {
+        super.onDestroy()
+        if (app.ui.alSalir === salir) app.ui.alSalir = null
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         manejar(intent)
@@ -73,7 +82,7 @@ class MainActivity : ComponentActivity() {
                 ACCION_NUEVA -> { ui.aLista(ui.carpeta); val n = alm.nuevaNota(i.getStringExtra("carpeta") ?: ui.carpeta ?: ""); ui.abrirNota(n.id, nueva = true) }
                 ACCION_BUSCAR -> { ui.aLista(null); ui.enfocarBusqueda = true }
                 ACCION_NOTA -> i.getStringExtra("id")?.let { if (alm.datos.nota(it) != null) { ui.aLista(ui.carpeta); ui.abrirNota(it) } }
-                Intent.ACTION_VIEW -> i.data?.takeIf { it.scheme == "papernotes" && it.host == "note" }?.lastPathSegment?.let { if (alm.datos.nota(it) != null) { ui.aLista(ui.carpeta); ui.abrirNota(it) } }
+                Intent.ACTION_VIEW -> i.data?.takeIf { it.scheme == "papernotes" && it.host == "note" }?.lastPathSegment?.let { if (alm.datos.nota(it) != null) { ui.aLista(ui.carpeta); ui.abrirNota(it); ui.desdeFuera = true } }
             }
             // Que un giro de pantalla no repita la acción.
             setIntent(Intent(this@MainActivity, MainActivity::class.java))

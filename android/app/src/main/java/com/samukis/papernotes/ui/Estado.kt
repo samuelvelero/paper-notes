@@ -56,16 +56,30 @@ class Ui(ctx: Context) {
 
     val actual get() = pila.last()
 
-    fun ir(p: Pantalla) { hoja = null; adelante = true; pila.add(p) }
+    /**
+     * La nota se abrió desde otra app (`papernotes://note/<id>`, p. ej. Quick
+     * Search): cerrarla vuelve a esa app y no a la lista. Lo pone MainActivity;
+     * `alSalir` es su `moveTaskToBack`.
+     */
+    var desdeFuera = false
+    var alSalir: (() -> Unit)? = null
+
+    fun ir(p: Pantalla) { hoja = null; adelante = true; desdeFuera = false; pila.add(p) }
     /** Un nivel atrás. false si ya no hay adónde (sale de la app). */
     fun atras(): Boolean {
         if (hoja != null) { hoja = null; return true }
+        if (desdeFuera && actual is Pantalla.Nota) {
+            desdeFuera = false
+            val salir = alSalir
+            aLista(carpeta)
+            if (salir != null) { salir(); return true }
+        }
         if (pila.size <= 1) return false
         adelante = false
         pila.removeAt(pila.lastIndex)
         return true
     }
-    fun aLista(carpeta: String?) { this.carpeta = carpeta; etiqueta = null; remotos = null; hoja = null; adelante = false; while (pila.size > 1) pila.removeAt(pila.lastIndex) }
+    fun aLista(carpeta: String?) { desdeFuera = false; this.carpeta = carpeta; etiqueta = null; remotos = null; hoja = null; adelante = false; while (pila.size > 1) pila.removeAt(pila.lastIndex) }
     fun abrirNota(id: String, nueva: Boolean = false) {
         hoja = null
         /* una nota abierta encima de otra (enlace, widget) la sustituye */
