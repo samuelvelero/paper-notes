@@ -82,7 +82,9 @@ cat > "$TMP/index.html" <<HTML
 </div></main></body></html>
 HTML
 
-ssh "$SERVER" "mkdir -p $DEST && rm -f $DEST/*.apk"
+# Las 4 anteriores se quedan (sin enlace en la página): Obtainium guarda la URL
+# que vio al comprobar, y si se borra antes de tocar «Actualizar» da Not Found.
+ssh "$SERVER" "mkdir -p $DEST && cd $DEST && ls -t paper-notes-*.apk 2>/dev/null | tail -n +5 | xargs -r rm -f --"
 scp -q "$TMP/$APK" "$TMP/index.html" "$SERVER:$DEST/"
 rm -rf "$TMP"
 
